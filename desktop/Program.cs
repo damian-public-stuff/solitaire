@@ -39,10 +39,15 @@ internal static class Program
         form.Dispose();
         Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
         string? cleanupError = null;
-        for (var attempt = 0; attempt < 10; attempt++)
+        // WebView2 may retain the profile lock briefly after the form closes.
+        // Bound cleanup by elapsed time so slow browser shutdown can complete.
+        var shutdown = System.Diagnostics.Stopwatch.StartNew();
+        while (shutdown.Elapsed < TimeSpan.FromSeconds(15))
         {
             try { Directory.Delete(root, true); cleanupError = null; break; }
-            catch (Exception ex) { cleanupError = ex.Message; Thread.Sleep(200); }
+            catch (DirectoryNotFoundException) { cleanupError = null; break; }
+            catch (IOException ex) { cleanupError = ex.Message; Thread.Sleep(200); }
+            catch (UnauthorizedAccessException ex) { cleanupError = ex.Message; Thread.Sleep(200); }
         }
         var result = new { passed = form.SmokePassed && cleanupError == null, detail = form.SmokeDetail, cleanupError };
         using (var file = new FileStream(report, FileMode.CreateNew, FileAccess.Write, FileShare.Read))
