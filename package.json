@@ -1,6 +1,8 @@
 {
   "name": "solitaire",
-  "version": "1.0.1",
+  "version": "1.0.2",
+  "author": "damian-public-stuff",
+  "license": "MIT",
   "private": true,
   "description": "Offline Klondike, FreeCell, and Spider for browsers and Windows.",
   "scripts": {

@@ -39,4 +39,8 @@ Open `Solitaire.html` directly. The same standalone document goes to `docs/index
 
 On Windows with the .NET 10 SDK, run `npm run desktop` to build `dist/windows/Solitaire.exe`. Run `dist/windows/Solitaire.exe --smoke-test` from a writable directory for an isolated WebView2 and SQLite check. This writes a uniquely named JSON report and uses disposable game data.
 
-The Windows host uses Microsoft.Web.WebView2 and Microsoft.Data.Sqlite. The portable page includes the sql.js license. The project keeps no player databases or build caches in source control.
+## Author and license
+
+Solitaire is written by [damian-public-stuff](https://github.com/damian-public-stuff) and released under the [MIT License](LICENSE).
+
+The browser build includes the sql.js license. The Windows build includes [notices for its runtime and libraries](desktop/THIRD-PARTY-NOTICES.txt).

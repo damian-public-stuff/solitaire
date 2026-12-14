@@ -56,13 +56,12 @@ function tableLayout(s) {
     const faces=covered.filter(c=>c.up).length;
     return {faces,backs:covered.length-faces};
   });
-  // Reserve enough room to read each rank. Narrow the cards slightly on long
-  // deals without shifting the horizontal centers of the columns.
+  // Size the table once for this viewport and game. A deal can change the
+  // spacing within a pile, but never the card size or the table's origin.
   const minUp=mobile?23:short?16:settings.large?24:20;
-  const preferred=Math.max(minUp,base*(settings.large?.33:.245));
-  const reserve=Math.max(...counts.map(({faces,backs})=>faces*preferred+backs*base*.09));
+  const reserve=minUp*(s.mode==='freecell'?13:11);
   const margin=Math.min(36,available*.05);
-  const tight=Math.max(0,Math.min(1,(reserve+2.8*base+normalGap+margin-available)/(.62*base)));
+  const tight=Math.max(0,Math.min(1,(reserve+2.8*base+normalGap+margin-available)/(.55*base)));
   const gapY=normalGap*(s.mode==='klondike'?1:1-.45*tight);
   const cw=base*(1-.125*tight), ch=cw*1.4, step=base*(1+gapFactor);
   const upperWidth=cw*(1-(s.mode==='freecell'?.14:0)*tight);
@@ -76,9 +75,8 @@ function tableLayout(s) {
     return {up,down,reach:faces*up+backs*down};
   });
   const reach=Math.max(...spacing.map(p=>p.reach));
-  const baseline=Math.min(maxSpace,cw*(n===8?1.86:n===10?1.22:1.34));
-  const height=upperHeight+ch+gapY+Math.max(reach,baseline);
-  const top=Math.max(4,(available-height)*(mobile?.38:.48));
+  const height=upperHeight+ch+gapY+maxSpace;
+  const top=Math.max(4,margin*.48);
   return {cw,ch,step,width,height,left:(w-width)/2,top,spacing,gapY,upperHeight,upperWidth,available,scroll:reach>maxSpace+.1};
 }
 function renderTable(effect='none', origin) {
@@ -89,7 +87,10 @@ function renderTable(effect='none', origin) {
   const animated=!reduceMotion.matches && effect!=='none';
   const old=new Map();
   if(animated && effect!=='start'){
-    table.querySelectorAll('.card').forEach(el=>old.set(el.dataset.id,{rect:el.getBoundingClientRect(),hidden:el.classList.contains('face-down')}));
+    table.querySelectorAll('.card').forEach(el=>old.set(el.dataset.id,{
+      rect:el.getBoundingClientRect(),hidden:el.classList.contains('face-down'),
+      pile:el.parentElement.dataset.pile,top:el.offsetTop
+    }));
     if(origin) for(const [id,rect] of origin) old.set(id,{rect,hidden:false});
   }
   table.style.cssText=pos(left,top)+';width:'+px(width)+';height:'+px(height)+';--cw:'+px(cw)+';--ch:'+px(ch);
@@ -184,6 +185,11 @@ function animateCards(effect,old,layout){
     const source=prior?.rect || (intro || effect==='draw' || effect==='deal' ? stockRect : null);
     const dx=source?source.left-rect.left:0, dy=source?source.top-rect.top:-layout.ch*.3;
     const reveal=prior?.hidden&&el.classList.contains('face-up');
+    if(!reveal && prior && prior.pile===el.parentElement.dataset.pile && el.parentElement.classList.contains('column')){
+      const shift=prior.top-el.offsetTop;
+      if(shift)el.animate([{transform:'translateY('+px(shift)+')'},{transform:'none'}],{duration:155,easing:'ease-out'});
+      return;
+    }
     if((reveal || ((effect==='deal'||effect==='draw') && !prior)) && !settings.flat){
       const back=document.createElement('span');
       back.className='back-art';

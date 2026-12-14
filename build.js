@@ -9,7 +9,8 @@ let html = read('index.html').replaceAll('spade.svg', logo)
   .replace('<head>', '<head>\n  <meta name="application-version" content="' + require('./package.json').version + '">')
   .replace('<link rel="stylesheet" href="table.css">', () => '<style>\n' + read('table.css') + '\n</style>')
   .replace('<link rel="stylesheet" href="lobby.css">', () => '<style>\n' + read('lobby.css') + '\n</style>')
-  .replace('</head>', () => '<!--\n' + read('node_modules/sql.js/LICENSE') + '\n-->\n</head>');
+  .replace('</head>', () => '<!--\n' + read('LICENSE') + '\n-->\n' +
+    '<!-- sql.js dependency license\n' + read('node_modules/sql.js/LICENSE') + '\n-->\n</head>');
 const scripts = sources.map(name => {
   html = html.replace('  <script defer src="' + name + '"></script>', '');
   return '<script>\n' + read(name) + '\n</script>';

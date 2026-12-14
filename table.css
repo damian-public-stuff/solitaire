@@ -42,10 +42,10 @@ nav button:hover,.tools button:hover,.round:hover,.actions button:hover:enabled,
 .tools button:last-child{padding-right:5px}
 .tools button:last-child .icon,.tools button:last-child i{height:1.5em;width:1.5em}
 #play{position:relative;min-height:0}
-#table-window{position:absolute;inset:0;perspective:1900px;perspective-origin:50% 45%}
+#table-window{position:absolute;inset:0;overflow-anchor:none}
 #table-window.scrolling{overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#dce9da66 transparent}
-#table-window.scrolling #table{transform:none;margin-bottom:12px}
-#table{position:absolute;transform:rotateX(6deg);transform-origin:50% 48%;--radius:calc(var(--cw)*.065);font-size:clamp(12px,1.05vw,16px)}
+#table-window.scrolling{padding-bottom:16px}
+#table{position:absolute;transform:perspective(1900px) rotateX(6deg);transform-origin:50% 48%;--radius:calc(var(--cw)*.065);font-size:clamp(12px,1.05vw,16px)}
 body.flat #table{transform:none}
 .pile,.card,.slot{width:var(--cw);height:var(--ch);position:absolute;border-radius:var(--radius)}
 .pile{left:0;top:0}
