@@ -1,6 +1,6 @@
 {
   "name": "solitaire",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "private": true,
   "description": "Offline Klondike, FreeCell, and Spider for browsers and Windows.",
   "scripts": {

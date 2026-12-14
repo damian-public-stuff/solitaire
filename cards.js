@@ -76,7 +76,7 @@
     const portrait = '<svg x="23.5" y="18" width="53" height="52" viewBox="20 0 60 70" preserveAspectRatio="none">'+half+'</svg>';
     return frame+portrait+'<g transform="translate(100 140) rotate(180)">'+portrait+'</g><path d="M23 70h54" stroke="'+ink+'" stroke-width=".8"/>';
   }
-  function face(rank, s, deckId, compact = false, bigIndex = false, zoom = 1) {
+  function face(rank, s, deckId, compact = false, bigIndex = false) {
     const palette = palettes[deckId] || palettes.royal;
     const red = s === 1 || s === 2;
     const color = red ? '#b92f2d' : '#20262a';
@@ -94,10 +94,7 @@
       center = rank >= 11 ? '<g transform="translate(9 25) scale(.82)">' + center + '</g>' :
         '<g fill="' + color + '">' + pip(s, 50, 86, .95, false) + '</g>';
     }
-    if (compact) {
-      center = '';
-      marks = '<g transform="scale(' + Math.sqrt(zoom) + ' ' + zoom + ')">' + marks + '</g>';
-    }
+    if (compact) center = '';
     return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 140" width="100%" height="100%" preserveAspectRatio="none"><rect width="100" height="140" fill="#fffcf4"/>' + marks + center + '</svg>';
   }
   function back(deckId) {

@@ -41,11 +41,15 @@ nav button:hover,.tools button:hover,.round:hover,.actions button:hover:enabled,
 .tools button,.round{padding:11px;border-radius:9px;color:#e0ebe3}
 .tools button:last-child{padding-right:5px}
 .tools button:last-child .icon,.tools button:last-child i{height:1.5em;width:1.5em}
-#play{position:relative;min-height:0;touch-action:none;perspective:1900px;perspective-origin:50% 45%}
+#play{position:relative;min-height:0}
+#table-window{position:absolute;inset:0;perspective:1900px;perspective-origin:50% 45%}
+#table-window.scrolling{overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#dce9da66 transparent}
+#table-window.scrolling #table{transform:none;margin-bottom:12px}
 #table{position:absolute;transform:rotateX(6deg);transform-origin:50% 48%;--radius:calc(var(--cw)*.065);font-size:clamp(12px,1.05vw,16px)}
 body.flat #table{transform:none}
 .pile,.card,.slot{width:var(--cw);height:var(--ch);position:absolute;border-radius:var(--radius)}
 .pile{left:0;top:0}
+#table .cell,#table .foundation{--cw:var(--upper-width);--ch:var(--upper-height)}
 .slot{inset:0;display:grid;place-items:center;background-color:#062b2429;border:1.5px solid #b4e7cf6b;box-shadow:inset 0 2px 4px #00251c3b,0 1px 1px #ddffec12;color:#bce3cc59}
 .slot svg:not(.icon){width:58%;filter:drop-shadow(0 -2px 0 #0529202e)}
 .slot .icon{width:32%;height:auto}
@@ -53,6 +57,7 @@ body.flat #table{transform:none}
 .slot.empty-table{border-style:dashed;background:#00281b15}
 .slot.recycle{cursor:pointer;color:#dcf2e6ae}
 .card{
+  touch-action:none;
   display:block;padding:0;top:0;left:0;background:#fcf8ea;
   box-shadow:0 1px 0 #b6ad99,0 2px 0 #eee8d7,0 3px 0 #9e9684,0 5px 7px #01201865,1px 9px 11px #02100a3d;
   cursor:grab;transform-origin:50% 84%;transition:filter .15s,translate .16s,box-shadow .18s;
@@ -69,6 +74,8 @@ body.flat #table{transform:none}
 .waste .card[aria-disabled=true],.completed .card{cursor:default}
 .card:after{content:"";position:absolute;inset:0;border-radius:inherit;background:linear-gradient(135deg,#fff2,transparent 45%,#8f785609);box-shadow:inset 0 0 0 1px #0000000a;pointer-events:none}
 .card.covered{box-shadow:0 1px 0 #ddd6c8,0 2px 4px #18190e61}
+.rank-strip{position:absolute;inset:0 0 auto;display:flex;align-items:center;gap:.22em;padding-left:7%;line-height:1;font-family:Arial,sans-serif;font-weight:700;letter-spacing:-.04em;pointer-events:none}
+.card .rank-strip svg{flex:none;width:1.16em;height:auto;border-radius:0}
 .stock .card{cursor:pointer;box-shadow:0 1px #958e7f,0 2px #f0eada,0 3px #a49e8c,0 4px #f9f4ea,0 5px #b7b2a7,0 6px #ece7da,0 7px #9e9888,0 8px #eee8d7,0 9px #a7a293,0 12px 10px #001d166b,0 16px 18px #001a153f}
 .stock.thin .card{box-shadow:0 1px #aaa395,0 2px #efecdf,0 3px #9d988b,0 5px 7px #001d166b}
 .stock .badge{

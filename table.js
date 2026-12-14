@@ -6,6 +6,7 @@ const describe = c => rankNames[c.rank] + ' of ' + suitNames[c.suit];
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const table = $('#table');
 const playArea = $('#play');
+const tableWindow = $('#table-window');
 const px = n => n.toFixed(2) + 'px';
 const pos = (x,y) => 'left:'+px(x)+';top:'+px(y);
 const cardsIn = (s,key) => {
@@ -22,11 +23,17 @@ const movable = (from,count) => legal.filter(a => a.type==='move' && a.from===fr
 let legal = [], selection = null, pointer = null, noticeTimer, hintTimer;
 let finishSequence = [];
 const faceCache = new Map();
-function faceSVG(c,compact,largeIndex,peek) {
-  const zoom = compact ? Math.min(1, Math.floor(100*peek/(largeIndex?38:24))/100) : 1;
-  const key = [settings.deck,c.rank,c.suit,compact,largeIndex,zoom].join('-');
-  if(!faceCache.has(key)) faceCache.set(key,CardArt.face(c.rank,c.suit,settings.deck,compact,largeIndex,zoom));
+function faceSVG(c,largeIndex) {
+  const key = [settings.deck,c.rank,c.suit,largeIndex].join('-');
+  if(!faceCache.has(key)) faceCache.set(key,CardArt.face(c.rank,c.suit,settings.deck,false,largeIndex));
   return faceCache.get(key);
+}
+// Stacked cards use a real line of text. A ten gets the same font size as an ace.
+function stackLabel(c,space,width){
+  const rank=({1:'A',11:'J',12:'Q',13:'K'})[c.rank] || c.rank;
+  const size=Math.min(space*.9,width*((settings.large||width<74) ? .35 : .245),settings.large?42:32);
+  return '<span class="rank-strip" style="height:'+px(space)+';font-size:'+px(size)+';color:'+
+    (c.suit===1||c.suit===2?'#b92f2d':'#20262a')+'">'+rank+CardArt.suit(c.suit)+'</span>';
 }
 function message(text,delay=2700) {
   clearTimeout(noticeTimer);
@@ -41,27 +48,44 @@ function tableLayout(s) {
   const gapFactor=mobile ? .085 : n===7 ? .235 : n===8 ? .165 : .14;
   const extra=s.mode==='klondike' ? 0 : short ? 21 : 38;
   const available=h-extra-(mobile && !short?44:0);
-  const gapY=s.mode==='klondike' ? Math.max(short?31:45,Math.min(67,h*.085)) : Math.min(45,available*.065);
+  const normalGap=s.mode==='klondike' ? Math.max(short?31:45,Math.min(67,h*.085)) : Math.min(45,available*.065);
   const targetWidth=w*(mobile?.958:w<1050?.94:n===7?.825:.89);
-  const cardWidth=Math.min((targetWidth/(n+(n-1)*gapFactor)),(available-gapY)/(n===8?4.78:n===10?4.35:4.43),196);
-  const cw=Math.max(20,cardWidth), ch=cw*1.4, step=cw*(1+gapFactor);
-  const width=cw+(n-1)*step;
+  const base=Math.max(20,Math.min(targetWidth/(n+(n-1)*gapFactor),(available-normalGap)/(n===8?4.78:n===10?4.35:4.43),196));
+  const counts=s.tableau.map(column=>{
+    const covered=column.slice(0,-1);
+    const faces=covered.filter(c=>c.up).length;
+    return {faces,backs:covered.length-faces};
+  });
+  // Reserve enough room to read each rank. Narrow the cards slightly on long
+  // deals without shifting the horizontal centers of the columns.
+  const minUp=mobile?23:short?16:settings.large?24:20;
+  const preferred=Math.max(minUp,base*(settings.large?.33:.245));
+  const reserve=Math.max(...counts.map(({faces,backs})=>faces*preferred+backs*base*.09));
+  const margin=Math.min(36,available*.05);
+  const tight=Math.max(0,Math.min(1,(reserve+2.8*base+normalGap+margin-available)/(.62*base)));
+  const gapY=normalGap*(s.mode==='klondike'?1:1-.45*tight);
+  const cw=base*(1-.125*tight), ch=cw*1.4, step=base*(1+gapFactor);
+  const upperWidth=cw*(1-(s.mode==='freecell'?.14:0)*tight);
+  const upperHeight=1.4*upperWidth, width=cw+(n-1)*step;
   const naturalDown=mobile?Math.min(32,cw*.6):cw*.218;
-  const naturalUp=mobile?Math.min(34,cw*.61):cw*(settings.large?.41:.31);
-  const deepest=Math.max(...s.tableau.map(col=>col.slice(0,-1).reduce((h,c)=>h+(c.up?naturalUp:naturalDown),0)));
-  const maxSpace=available-2*ch-gapY-Math.min(38,available*.066);
-  const compress=deepest>maxSpace ? Math.max(.1,maxSpace/deepest) : 1;
-  const reach=Math.min(deepest*compress,maxSpace);
+  const naturalUp=Math.max(minUp,mobile?Math.min(34,cw*.61):cw*(settings.large?.41:.31));
+  const maxSpace=Math.max(0,available-ch-upperHeight-gapY-margin);
+  const spacing=counts.map(({faces,backs})=>{
+    const down=backs?Math.min(naturalDown,Math.max(cw*.075,(maxSpace-faces*naturalUp)/backs)):0;
+    const up=faces?Math.max(minUp,Math.min(naturalUp,(maxSpace-backs*down)/faces)):0;
+    return {up,down,reach:faces*up+backs*down};
+  });
+  const reach=Math.max(...spacing.map(p=>p.reach));
   const baseline=Math.min(maxSpace,cw*(n===8?1.86:n===10?1.22:1.34));
-  const height=2*ch+gapY+Math.max(reach,baseline);
+  const height=upperHeight+ch+gapY+Math.max(reach,baseline);
   const top=Math.max(4,(available-height)*(mobile?.38:.48));
-  return {cw,ch,step,width,height,left:(w-width)/2,top,down:naturalDown*compress,up:naturalUp*compress,gapY};
+  return {cw,ch,step,width,height,left:(w-width)/2,top,spacing,gapY,upperHeight,upperWidth,available,scroll:reach>maxSpace+.1};
 }
 function renderTable(effect='none', origin) {
   cancelGesture();
   clearChoice();
   const s=game.state, mode=s.mode, layout=tableLayout(s);
-  const {cw,ch,step,width,height,left,top,down,up,gapY}=layout;
+  const {cw,ch,step,width,height,left,top,spacing,gapY,upperHeight,upperWidth}=layout;
   const animated=!reduceMotion.matches && effect!=='none';
   const old=new Map();
   if(animated && effect!=='start'){
@@ -69,7 +93,11 @@ function renderTable(effect='none', origin) {
     if(origin) for(const [id,rect] of origin) old.set(id,{rect,hidden:false});
   }
   table.style.cssText=pos(left,top)+';width:'+px(width)+';height:'+px(height)+';--cw:'+px(cw)+';--ch:'+px(ch);
-  const layoutY=ch+gapY;
+  table.style.setProperty('--upper-width',px(upperWidth));
+  table.style.setProperty('--upper-height',px(upperHeight));
+  tableWindow.classList.toggle('scrolling',layout.scroll);
+  tableWindow.style.height=px(layout.available);
+  const layoutY=upperHeight+gapY;
   let html='';
   function start(key,x,y,cls='') {
     html+='<div class="pile '+cls+'" data-pile="'+key+'" style="'+pos(x,y)+'">';
@@ -77,11 +105,11 @@ function renderTable(effect='none', origin) {
   function slot(label,content='',cls='',active=true) {
     html+='<button class="slot '+cls+'" aria-label="'+label+'" '+(active?'':'disabled tabindex="-1"')+'>'+content+'</button>';
   }
-  function card(c,x,y,count,accessible,covered=false,stock=false) {
+  function card(c,x,y,count,accessible,covered=false,stock=false,peek=0) {
     const label=stock ? (mode==='spider'?'Deal next row, '+s.stock.length/10+' rows left':'Draw three, '+s.stock.length+' cards left') : c.up ? describe(c)+(count>1?', '+count+' cards':'') : 'Face down';
     const cls=(c.up?'face-up':'face-down')+(covered?' covered':'');
     html+='<button class="card '+cls+'" data-id="'+c.id+'" data-count="'+count+'" style="'+pos(x,y)+'" aria-label="'+label+'" '+(accessible?'':'tabindex="-1" aria-disabled="true"')+'>'+
-      (c.up?faceSVG(c,covered,settings.large||cw<74,100*up/cw):'<span class="back-art"></span>')+'</button>';
+      (!c.up?'<span class="back-art"></span>':covered?stackLabel(c,peek,cw):faceSVG(c,settings.large||cw<74))+'</button>';
   }
   function end(){html+='</div>';}
   if(mode!=='freecell'){
@@ -107,7 +135,7 @@ function renderTable(effect='none', origin) {
   }
   if(mode==='freecell'){
     s.cells.forEach((cell,i)=>{
-      start('c'+i,i*step,0,'cell');
+      start('c'+i,i*step+(cw-upperWidth)/2,0,'cell');
       if(cell.length)card(cell[0],0,0,1,true);
       else slot('Free cell '+(i+1),'','free');
       end();
@@ -116,7 +144,7 @@ function renderTable(effect='none', origin) {
   if(mode!=='spider'){
     [3,2,0,1].forEach((suit,i)=>{
       const pile=s.foundations[suit];
-      start('f'+suit,(s.tableau.length-4+i)*step,0,'foundation');
+      start('f'+suit,(s.tableau.length-4+i)*step+(cw-upperWidth)/2,0,'foundation');
       if(pile.length) card(pile.at(-1),0,0,1,true);
       else slot('Foundation for '+suitNames[suit],CardArt.suit(suit));
       end();
@@ -132,9 +160,10 @@ function renderTable(effect='none', origin) {
   s.tableau.forEach((column,i)=>{
     start('t'+i,step*i,layoutY,'column');
     if(!column.length)slot('Empty column '+(i+1),'','empty-table');
+    const {up,down}=spacing[i];
     let y=0;
     column.forEach((c,j)=>{
-      card(c,0,y,column.length-j,c.up,j<column.length-1);
+      card(c,0,y,column.length-j,c.up,j<column.length-1,false,up);
       y+=c.up?up:down;
     });
     end();
@@ -284,7 +313,7 @@ function lift(p){
     const clone=el.cloneNode(true);
     clone.className='card face-up';
     const card=lifted.find(c=>c.id===Number(el.dataset.id));
-    if(card)clone.innerHTML=faceSVG(card,false,settings.large||rect.width<74);
+    if(card && !el.classList.contains('covered'))clone.innerHTML=faceSVG(card,settings.large||rect.width<74);
     clone.style.cssText=pos(0,el.getBoundingClientRect().top-rect.top);
     clone.setAttribute('aria-hidden','true');
     clone.tabIndex=-1;
