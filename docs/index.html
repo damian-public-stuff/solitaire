@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en">
 <head>
-  <meta name="application-version" content="1.0.2">
+  <meta name="application-version" content="1.0.3">
   <meta charset="utf-8">
   <meta name="author" content="damian-public-stuff">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
@@ -202,6 +202,13 @@ footer{position:relative;display:grid;align-items:center;grid-template-columns:1
   .draw-controls .icon{display:none}
 }
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{transition:none!important;animation:none!important}}
+body.expanded:not(.at-home){--head:0px;--foot:66px}
+body.expanded:not(.at-home) header{display:none}
+body.expanded:not(.at-home) #play{grid-row:2}
+body.expanded:not(.at-home) footer{grid-row:3;padding-bottom:4px}
+.expanded .dock{padding-block:6px;font-size:14px}
+.expanded .dock .primary{padding-block:9px}
+.expanded .actions button{padding-block:4px}
 dialog{
   background:linear-gradient(145deg,#123f36,#0b2d28 90%);color:var(--cream);border:1px solid #f3da9970;
   padding:0;border-radius:23px;width:min(480px,94vw);max-width:96vw;max-height:90dvh;box-shadow:0 25px 100px #00130fc2,inset 0 1px #ffffff12;
@@ -1054,24 +1061,102 @@ else if (typeof exports === 'object'){
     }
     return 'lost';
   }
-  function hint(s) {
-    const all = moves(s), candidates = all.filter(a => a.type === 'move' && progress(s, a));
-    function score(a) {
-      const src = pile(s, a.from), dst = pile(s, a.to), moving = src[src.length - a.count];
-      let n = 0;
-      if (a.from[0] === 't' && src.length > a.count && !src[src.length - a.count - 1].up) n += 100;
-      if (a.to[0] === 'f') n += 70;
-      if (a.from === 'w') n += 50;
-      if (a.from[0] === 'c') n += 40;
-      if (s.mode === 'spider' && dst.length && top(dst).suit === moving.suit) n += 30;
-      if (a.to[0] === 'c') n -= 15;
-      if (a.from[0] === 'f') n -= 100;
-      return n;
-    }
-    candidates.sort((a, b) => score(b) - score(a));
-    return candidates[0] || all.find(a => a.type !== 'move') || null;
+  // A column's screen position and the order of the free cells do not affect
+  // future moves. The order of the stock and waste does. Keep these two piles
+  // separate even when one is empty.
+  function positionKey(s) {
+    const encode = p => p.map(c => String.fromCharCode(65 + 13*c.suit + c.rank + (c.up ? 0 : 64))).join('');
+    return [
+      s.mode, s.suits, s.tableau.map(encode).sort().join(','), s.cells.map(encode).sort().join(','),
+      s.foundations.map(p=>p.length).join(','), s.completed.length, encode(s.stock), encode(s.waste)
+    ].join('|');
   }
-  const api = {create, moves, apply, outcome, hint, total, carryLimit, stackValid};
+  function repeatDistance(history) {
+    if(history.length<2)return 0;
+    const key=positionKey(history.at(-1));
+    for(let i=history.length-2;i>=0;i--){
+      if(positionKey(history[i])===key)return history.length-1-i;
+    }
+    return 0;
+  }
+  function orderedMoves(s) {
+    const all=moves(s).filter(a=>a.type!=='draw'||a.count===3);
+    function score(a){
+      if(a.type==='deal')return -5;
+      if(a.type!=='move')return -10;
+      const src=pile(s,a.from), dst=pile(s,a.to), moving=src[src.length-a.count];
+      if(!progress(s,a))return -1000;
+      if(src.length>a.count && !src.at(-a.count-1).up)return 200;
+      if(a.to[0]==='f')return 100;
+      if(a.from==='w')return 70;
+      if(a.from[0]==='f')return -100;
+      if(a.to[0]==='c')return -20;
+      if(s.mode==='spider' && dst.length && top(dst).suit===moving.suit)return 40;
+      return a.from[0]==='c'?30:10;
+    }
+    return all.sort((a,b)=>score(b)-score(a));
+  }
+
+  // Search only the reversible part of a position. Reaching a reveal, a stock
+  // card that can be played, or another irreversible advance is an exit.
+  // The search never needs to inspect the card underneath a face-down card.
+  // Only complete exhaustion is proof; a budget cutoff is inconclusive.
+  function* inspectLoop(start,history=[],budget=1400) {
+    if(won(start))return {status:'open',action:null};
+    const exposed=new Set();
+    for(const s of history)for(const c of s.waste)exposed.add(c.id);
+    const prior=new Set(history.map(positionKey));
+    const visited=new Set([positionKey(start)]);
+    const queue=[{s:start,first:null}];
+    let fallback=null;
+    for(let i=0;i<queue.length;i++){
+      const {s,first}=queue[i];
+      queue[i]=null;
+      const actions=orderedMoves(s);
+      for(const a of actions){
+        const choice=first||a;
+        if(a.type==='deal')return {status:'open',action:choice};
+        if(a.type==='draw' && history.length && s.stock.slice(-3).some(c=>!exposed.has(c.id))){
+          // A packet the player has never seen is a reason to explore, not a
+          // license to inspect the next three cards when choosing a hint.
+          return {status:'open',action:choice};
+        }
+        if(a.type==='move'){
+          const source=pile(s,a.from);
+          if(a.from==='w' || (a.to[0]==='f' && s.mode==='freecell') ||
+            (source.length>a.count && !source.at(-a.count-1).up)){
+            return {status:'open',action:choice};
+          }
+          if(!progress(s,a))continue;
+        }
+        const next=apply(s,a);
+        if(!next)return {status:'unknown',action:null};
+        if(next.completed.length>s.completed.length || won(next))return {status:'open',action:choice};
+        const key=positionKey(next);
+        if(visited.has(key))continue;
+        visited.add(key);
+        if(!first && !prior.has(key) && !fallback && a.from?.[0]!=='f')fallback=a;
+        queue.push({s:next,first:choice});
+      }
+      if(visited.size>budget)return {status:'unknown',action:fallback};
+      yield;
+    }
+    return {status:'blocked',action:null,positions:visited.size};
+  }
+  function analyzeDeadEnd(s){
+    const it=inspectLoop(s);
+    let step;
+    do {step=it.next();} while(!step.done);
+    return step.value.status;
+  }
+  function hint(s,history=[s]){
+    const it=inspectLoop(s,history);
+    let step;
+    do {step=it.next();} while(!step.done);
+    return step.value.action;
+  }
+  const api = {create, moves, apply, outcome, hint, total, carryLimit, stackValid,
+    positionKey, repeatDistance, inspectLoop, analyzeDeadEnd};
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.Solitaire = api;
 })(globalThis);
@@ -1126,14 +1211,15 @@ else if (typeof exports === 'object'){
   }
   function makeAttempt(mode, suits, number) {
     const state = engine.create(mode, suits, number);
-    return { id: attemptId(), mode, suits, number: state.number, actions: [], cursor: 0, elapsed: 0, started: false, startedAt: null, hints: 0, undos: 0, overrides: 0, result: 'playing', states: [state] };
+    return { id: attemptId(), mode, suits, number: state.number, actions: [], cursor: 0, elapsed: 0, started: false, startedAt: null, hints: 0, undos: 0, overrides: 0, provenBlocked: false, result: 'playing', states: [state] };
   }
   function restore(a, mode) {
     try {
       if (!a || a.mode !== mode || !suitsOK(mode, a.suits) || typeof a.number !== 'string' || !Array.isArray(a.actions) || a.actions.length > 100000 || !nonnegative(a.cursor) || a.cursor > a.actions.length || !nonnegative(a.elapsed) || typeof a.started !== 'boolean' || (!a.started && (a.elapsed || a.actions.length)) || !resultOK(a.result)) return null;
       const attempt = makeAttempt(mode, a.suits, a.number);
       for (const item of a.actions) {
-        if (engine.outcome(attempt.states[attempt.states.length - 1]) !== 'playing') return null;
+        const previousOutcome = engine.outcome(attempt.states[attempt.states.length - 1]);
+        if (previousOutcome !== 'playing') return null;
         const action = actionCopy(item);
         if (!action) return null;
         const next = engine.apply(attempt.states[attempt.states.length - 1], action);
@@ -1141,7 +1227,11 @@ else if (typeof exports === 'object'){
         attempt.actions.push(action); attempt.states.push(next);
       }
       const outcome = engine.outcome(attempt.states[a.cursor]);
-      if (a.result !== outcome || (a.result !== 'playing' && a.cursor !== a.actions.length)) return null;
+      if (a.provenBlocked !== undefined && typeof a.provenBlocked !== 'boolean') return null;
+      if (a.provenBlocked) {
+        if (a.result !== 'lost' || (mode === 'klondike' && a.overrides !== 0) || typeof engine.analyzeDeadEnd !== 'function' || engine.analyzeDeadEnd(attempt.states[a.cursor]) !== 'blocked') return null;
+      } else if (a.result !== outcome) return null;
+      if (a.result !== 'playing' && a.cursor !== a.actions.length) return null;
       attempt.cursor = a.cursor; attempt.elapsed = a.elapsed; attempt.started = a.started; attempt.result = a.result;
       if (a.id !== undefined && (typeof a.id !== 'string' || !a.id)) return null;
       for (const field of ['hints', 'undos', 'overrides']) if (a[field] !== undefined && !nonnegative(a[field])) return null;
@@ -1150,13 +1240,14 @@ else if (typeof exports === 'object'){
       attempt.hints = a.hints || 0; attempt.undos = a.undos || 0;
       attempt.overrides = a.overrides === undefined ? attempt.actions.slice(0, a.cursor).filter(item => item.type === 'draw' && item.count === 1).length : a.overrides;
       attempt.startedAt = a.startedAt == null ? null : a.startedAt;
+      attempt.provenBlocked = !!a.provenBlocked;
       return attempt;
     } catch (_) { return null; }
   }
   class GameSession {
     constructor(storage, firstNumber, startPaused = false) {
       this.storage = storage || null; this.persistent = !!storage; this._paused = !!startPaused; this._since = null;
-      this.events = []; this._pending = [];
+      this.events = []; this._pending = []; this._standardStatsMigrated = true;
       this._games = {}; this._stats = {}; this._mode = 'klondike';
       for (const mode of modes) this._stats[mode] = emptyStats();
       let data = null;
@@ -1170,6 +1261,11 @@ else if (typeof exports === 'object'){
           this._stats[mode] = stats || emptyStats();
         }
         if (modeOK(data.mode)) this._mode = data.mode;
+        if (data.standardStatsMigrated === true) this._standardStatsMigrated = true;
+        else if (data.standardStatsMigrated === undefined || data.standardStatsMigrated === false) this._standardStatsMigrated = false;
+        else this.persistent = false;
+        if (!this._standardStatsMigrated && this.persistent && this.storage && this.storage.events !== undefined) this._migrateStandard(this.storage.events);
+        else if (!this._standardStatsMigrated && this.storage && this.storage.events === undefined) this._standardStatsMigrated = true;
       }
       if (!this._games[this._mode]) {
         try { this._games[this._mode] = makeAttempt(this._mode, 1, this._mode === 'klondike' ? firstNumber : undefined); }
@@ -1178,6 +1274,7 @@ else if (typeof exports === 'object'){
         this.save();
       }
       this._startClock();
+      if (data && data.standardStatsMigrated !== true && this._standardStatsMigrated) this.save();
     }
     get _attempt() { return this._games[this._mode]; }
     get state() { return this._attempt.states[this._attempt.cursor]; }
@@ -1185,6 +1282,8 @@ else if (typeof exports === 'object'){
     get count() { return this._attempt.cursor; }
     get canUndo() { return this.result === 'playing' && this.count > 0; }
     get canRedo() { return this.result === 'playing' && this.count < this._attempt.actions.length; }
+    get assisted() { return this._mode === 'klondike' && this._attempt.overrides > 0; }
+    recentStates() { return this._attempt.states.slice(0, this.count + 1); }
     get elapsed() { return Math.floor(this._attempt.elapsed + (this._since === null ? 0 : Math.max(0, clock() - this._since))); }
     stats(mode) { return modeOK(mode) ? JSON.parse(JSON.stringify(this._stats[mode])) : emptyStats(); }
     progress(mode) {
@@ -1203,10 +1302,38 @@ else if (typeof exports === 'object'){
     _finish(result) {
       this._stopClock(); this._attempt.result = result;
       const stats = this._stats[this._mode], win = result === 'won', field = win ? 'fastWin' : 'fastLoss';
-      stats[win ? 'wins' : 'losses']++;
       const record = { ms: this._attempt.elapsed, number: this.state.number, crc: this.state.crc, suits: this.state.suits, moves: this.count, overrides: this._attempt.overrides };
-      if (!stats[field] || record.ms < stats[field].ms) stats[field] = record;
+      if (!this.assisted) {
+        stats[win ? 'wins' : 'losses']++;
+        if (!stats[field] || record.ms < stats[field].ms) stats[field] = record;
+      }
       this._log(result);
+    }
+    _migrateStandard(events) {
+      if (!Array.isArray(events)) { this.persistent = false; return; }
+      const seen = new Map();
+      for (const event of events) {
+        if (!event || typeof event.id !== 'string' || !event.id || !modeOK(event.mode) || !resultOK(event.result) && event.result !== 'abandoned' || !nonnegative(event.overrides)) { this.persistent = false; return; }
+        const text = JSON.stringify(event);
+        if (seen.has(event.id) && seen.get(event.id) !== text) { this.persistent = false; return; }
+        seen.set(event.id, text);
+      }
+      const history = Array.from(seen.values(), value => JSON.parse(value)).filter(e => e.mode === 'klondike' && (e.result === 'won' || e.result === 'lost'));
+      const stats = this._stats.klondike;
+      const wins = history.filter(e => e.result === 'won' && e.overrides > 0).length;
+      const losses = history.filter(e => e.result === 'lost' && e.overrides > 0).length;
+      if (wins > stats.wins || losses > stats.losses) { this.persistent = false; return; }
+      for (const event of history) {
+        if (!nonnegative(event.ms) || !nonnegative(event.moves) || !validRecord({ ms: event.ms, number: event.number, crc: event.crc, suits: event.suits, moves: event.moves, overrides: event.overrides }, 'klondike')) { this.persistent = false; return; }
+      }
+      stats.wins -= wins; stats.losses -= losses;
+      for (const [result, field] of [['won', 'fastWin'], ['lost', 'fastLoss']]) {
+        if (stats[field] && stats[field].overrides > 0) {
+          stats[field] = null;
+          for (const e of history) if (e.result === result && e.overrides === 0 && (!stats[field] || e.ms < stats[field].ms)) stats[field] = { ms: e.ms, number: e.number, crc: e.crc, suits: e.suits, moves: e.moves, overrides: 0 };
+        }
+      }
+      this._standardStatsMigrated = true;
     }
     _finishInitial() {
       switch (engine.outcome(this.state)) {
@@ -1236,6 +1363,13 @@ else if (typeof exports === 'object'){
       const outcome = engine.outcome(this.state); if (outcome === 'won' || outcome === 'lost') this._finish(outcome);
       this.save(); return true;
     }
+    recordDeadEnd() {
+      if (this.result !== 'playing' || this.assisted || typeof engine.analyzeDeadEnd !== 'function') return false;
+      let proof; try { proof = engine.analyzeDeadEnd(this.state); } catch (_) { return false; }
+      if (proof !== 'blocked') return false;
+      this._attempt.actions.length = this.count; this._attempt.states.length = this.count + 1;
+      this._attempt.provenBlocked = true; this._finish('lost'); this.save(); return true;
+    }
     switchMode(mode) {
       if (!modeOK(mode)) return false;
       if (mode === this._mode) return true;
@@ -1258,10 +1392,10 @@ else if (typeof exports === 'object'){
       const games = {};
       for (const mode of modes) {
         const a = this._games[mode]; if (!a) continue;
-        games[mode] = { id: a.id, mode: a.mode, suits: a.suits, number: a.number, actions: a.actions, cursor: a.cursor, elapsed: mode === this._mode ? this.elapsed : a.elapsed, started: a.started, startedAt: a.startedAt, hints: a.hints, undos: a.undos, overrides: a.overrides, result: a.result };
+        games[mode] = { id: a.id, mode: a.mode, suits: a.suits, number: a.number, actions: a.actions, cursor: a.cursor, elapsed: mode === this._mode ? this.elapsed : a.elapsed, started: a.started, startedAt: a.startedAt, hints: a.hints, undos: a.undos, overrides: a.overrides, provenBlocked: a.provenBlocked, result: a.result };
       }
       try {
-        const snapshot = JSON.stringify({ version: 1, mode: this._mode, games, stats: this._stats });
+        const snapshot = JSON.stringify({ version: 1, mode: this._mode, games, stats: this._stats, standardStatsMigrated: this._standardStatsMigrated });
         if (typeof this.storage.commit === 'function') this.storage.commit(key, snapshot, this._pending.slice());
         else this.storage.setItem(key, snapshot);
         this._pending.length = 0; return true;
@@ -1660,6 +1794,7 @@ const getPile = key => table.querySelector('[data-pile="'+key+'"]');
 const movable = (from,count) => legal.filter(a => a.type==='move' && a.from===from && a.count===count);
 let legal = [], selection = null, pointer = null, noticeTimer, hintTimer;
 let finishSequence = [];
+let checkRevision=0, blockedState=null;
 const faceCache = new Map();
 function faceSVG(c,largeIndex) {
   const key = [settings.deck,c.rank,c.suit,largeIndex].join('-');
@@ -1718,6 +1853,7 @@ function tableLayout(s) {
   return {cw,ch,step,width,height,left:(w-width)/2,top,spacing,gapY,upperHeight,upperWidth,available,scroll:reach>maxSpace+.1};
 }
 function renderTable(effect='none', origin) {
+  checkRevision++;
   cancelGesture();
   clearChoice();
   const s=game.state, mode=s.mode, layout=tableLayout(s);
@@ -1770,7 +1906,7 @@ function renderTable(effect='none', origin) {
     const canDraw=s.stock.length?'':'disabled';
     html+='<div class="draw-controls" style="'+pos(0,ch+4)+';width:'+px(controlsWidth)+';height:'+px(gapY-4)+'">'+
       '<button class="small-action" data-draw="3" '+canDraw+' title="Draw three (Space)">'+icon('three')+'Draw 3</button>'+
-      '<button class="small-action" data-draw="1" '+canDraw+' title="Draw just one this time (1)">'+icon('one')+'Draw 1</button></div>';
+      '<button class="small-action" data-draw="1" '+canDraw+' title="Draw one (1) · Moves this deal out of Draw 3 records">'+icon('one')+'Draw 1</button></div>';
   }
   if(mode==='freecell'){
     s.cells.forEach((cell,i)=>{
@@ -1811,6 +1947,7 @@ function renderTable(effect='none', origin) {
   legal=game.result==='playing'?Solitaire.moves(s):[];
   if(animated) animateCards(effect,old,layout);
   refreshHUD();
+  if(effect==='start' || effect==='redo' || effect==='move' || effect==='recycle' || effect==='draw')checkForLoop(false,effect==='start');
 }
 function animateCards(effect,old,layout){
   const stockRect=getPile('stock')?.getBoundingClientRect();
@@ -1921,9 +2058,38 @@ function handleCard(el,event){
 function showHint(){
   if(game.result!=='playing')return showPanel('end');
   clearChoice();
-  const a=Solitaire.hint(game.state);
-  if(!a)return message('No available moves.');
   game.hintUsed();
+  checkForLoop(true);
+}
+function checkForLoop(requested=false,resumed=false){
+  if(busy || panel.open || atHome() || game.result!=='playing')return;
+  const board=game.state, history=game.recentStates();
+  const distance=Solitaire.repeatDistance(history);
+  if(!requested && !distance && !(resumed && game.count>0))return;
+  const revision=++checkRevision;
+  const search=Solitaire.inspectLoop(board,history);
+  function scan(){
+    if(revision!==checkRevision || game.state!==board || game.result!=='playing' || panel.open || atHome() || pointer || selection)return;
+    const until=performance.now()+7;
+    let step;
+    do{step=search.next();}while(!step.done && performance.now()<until);
+    if(!step.done){setTimeout(scan,0);return;}
+    const {status,action}=step.value;
+    if(status==='blocked'){
+      blockedState=board;
+      showPanel('blocked');
+    }else if(requested){
+      if(action)displayHint(action);
+      else message('No new move found. Try Undo to revisit an earlier choice.',4300);
+    }else if(distance && status==='unknown'){
+      message('This position has repeated. An exit may still exist. Try Undo or Hint.',4200);
+    }else if(distance && status==='open' && distance<=2){
+      message('Back at the same position. Hint can show a different route.',3400);
+    }
+  }
+  scan();
+}
+function displayHint(a){
   if(a.type==='move'){
     const source=getPile(a.from);
     const c=cardsIn(game.state,a.from).at(-a.count);
@@ -1934,7 +2100,7 @@ function showHint(){
     message('Move the '+describe(c)+' to '+text+'.',3600);
   }else{
     getPile('stock').firstElementChild.classList.add('suggest');
-    message(a.type==='deal'?'Deal another row.':a.type==='recycle'?'Recycle the waste.':'Draw from the stock.');
+    message(a.type==='deal'?'Deal another row.':a.type==='recycle'?'Recycle the waste.':'Draw the next packet from the stock.');
   }
   hintTimer=setTimeout(clearChoice,3700);
 }
@@ -2080,6 +2246,7 @@ function showHome(){
   home.scrollTop=0;
 }
 function playChoice(mode){
+  if(atHome() && settings.fullScreen && !expanded())setExpanded(true);
   if(!game.switchMode(mode))return;
   if(game.result!=='playing')game.newDeal(game.state.suits);
   document.body.classList.remove('at-home');
@@ -2117,14 +2284,15 @@ function trendChart(days){
     '<div class="axis"><span>'+label(days[0])+'</span><span>Today</span></div>';
 }
 function showRecords(){
-  const all=recordDays===0&&recordVariant==='all';
-  const info=Trends.summarize([...archiveEvents,...game.events],recordMode,recordVariant,recordDays);
+  const variant=recordMode==='klondike' && recordVariant==='all'?'standard':recordVariant;
+  const all=recordDays===0&&(variant==='all'||variant==='standard');
+  const info=Trends.summarize([...archiveEvents,...game.events],recordMode,variant,recordDays);
   const stats=all?game.stats(recordMode):info;
   const tabs=Object.entries(modes).map(([id,name])=>'<button data-record="'+id+'" aria-pressed="'+(id===recordMode)+'">'+name+'</button>').join('');
   const windows=[[0,'Lifetime'],[7,'7 days'],[30,'30 days']].map(([n,label])=>'<button data-days="'+n+'" aria-pressed="'+(recordDays===n)+'">'+label+'</button>').join('');
-  const variants=recordMode==='klondike'?[['all','All draws'],['standard','Draw 3 only'],['override','Used Draw 1']]:
+  const variants=recordMode==='klondike'?[['standard','Draw 3 only'],['override','Used Draw 1']]:
     recordMode==='spider'?[['all','All suits'],['1','1 suit'],['2','2 suits'],['4','4 suits']]:[];
-  const filter=variants.length?'<select id="variant" aria-label="Rule variant">'+variants.map(([id,label])=>'<option value="'+id+'" '+(recordVariant===id?'selected':'')+'>'+label+'</option>').join('')+'</select>':'';
+  const filter=variants.length?'<select id="variant" aria-label="Rule variant">'+variants.map(([id,label])=>'<option value="'+id+'" '+(variant===id?'selected':'')+'>'+label+'</option>').join('')+'</select>':'';
   const streak=info.winStreak?info.winStreak+' won':info.lossStreak?info.lossStreak+' lost':'—';
   const metrics=[
     ['Avg. win time',info.avgWinMs===null?'—':timeText(Math.round(info.avgWinMs))],
@@ -2142,7 +2310,7 @@ function showRecords(){
     (prior?'<p class="note">Lifetime scores include earlier records. Dated history and streaks start with the first game logged in this version.</p>':'')+
     (recordDays?trendChart(info.daily):'')+
     '<div class="metrics">'+metrics.map(([label,value])=>'<div><b>'+value+'</b>'+label+'</div>').join('')+'</div>'+
-    '<p class="note">Only games with no moves left count as losses. Replacing a started game ends its streak and excludes it from averages and action totals.</p>'+
+    '<p class="note">'+(recordMode==='klondike'?'Draw 1 games are tracked separately, even after undo. ':'')+'A proven dead end can be recorded as a loss. Replacing a started game ends its streak without counting a loss.</p>'+
     '<h2>Game history</h2>'+historyView(info.rows)+
     '<p class="note">'+(game.persistent?(SolitaireStorage.desktop?'Saved in SQLite on this PC.':'Saved in this browser on this device.'):'Saving is unavailable.')+'</p>';
 }
@@ -2172,6 +2340,7 @@ const settings={
   felt:Object.hasOwn(felts,prefs.felt)?prefs.felt:'green',
   flat:prefs.flat===true,
   large:prefs.large===true,
+  fullScreen:prefs.fullScreen===true,
   sound:prefs.sound!==false
 };
 // The first hand has a verified draw-three solution. All later random hands use crypto.
@@ -2274,11 +2443,14 @@ function refreshHUD(){
     special.innerHTML='<button data-open="identity" class="small-action">CRC '+s.crc+' '+icon('info')+'</button><button class="small-action" data-open="records">W/L '+r.wins+' : '+r.losses+'</button>';
   } else if(s.mode==='spider'){
     special.innerHTML='<button class="small-action" data-open="deal">'+s.suits+' suit'+(s.suits===1?'':'s')+' · '+s.completed.length+' of 8 runs '+icon('info')+'</button>';
+  } else if(game.assisted){
+    special.innerHTML='<button data-open="records" class="small-action">Draw 1 used · Separate records '+icon('info')+'</button>';
   }
 }
 function perform(action,origin){
+  const wasStandard=!game.assisted;
   if(busy || atHome() || panel.open || !game.play(action))return false;
-  message('');
+  message(wasStandard&&game.assisted?'Draw 1 used. This deal is now separate from your Draw 3 records.':'',4300);
   sound(game.result==='won'?'won':action.type);
   renderTable(action.type,origin);
   if(game.result!=='playing')showPanel('end');
@@ -2386,7 +2558,8 @@ function helpView(){
       steps:[
         ['1. Start with the aces','Build each top-right foundation up in one suit from ace to king. Complete all four to win.'],
         ['2. Turn over hidden cards','Stack cards in descending order, alternating colors. Move a card or a whole ordered run. Only a king or a run starting with a king fills an empty column.'],
-        ['3. Draw from the stock','Click the stack or press Space to draw three. Only the top waste card can move. Choose Draw 1, right-click the stock, or press 1 for a single draw. Recycle the waste when the stack is empty.']
+        ['3. Draw from the stock','Click the stack or press Space to draw three. Only the top waste card can move. Recycle the waste when the stock is empty. A short final packet still counts as Draw 3.'],
+        ['4. Keep a standard score','Draw 1, right-click, Shift-click and the 1 key take a single card. Using one of these overrides moves the entire deal into separate Draw 1 records, even if you undo it. Hints use Draw 3 only.']
       ]
     }
   };
@@ -2401,19 +2574,30 @@ function helpView(){
     '<div class="keys"><span>Undo / redo</span><kbd>Ctrl Z / Ctrl Y</kbd><span>Hint</span><kbd>H</kbd><span>New deal</span><kbd>N</kbd><span>Help</span><kbd>?</kbd><span>Cancel selection</span><kbd>Esc</kbd></div><br></details>'+
     (atHome()?'':'<button data-open="identity" class="link">View this deal’s number and CRC '+icon('arrow')+'</button>');
 }
+function blockedView(){
+  const standard=game.state.mode==='klondike';
+  const rules=standard?' using Draw 3':'';
+  const text='Every available route'+rules+' leads back to positions with no way to finish.';
+  const next=game.assisted?'You can undo or keep playing with the override. This deal is outside your Draw 3 records.':
+    'Undo to try an earlier choice, or record a loss to end this game. Nothing has been counted yet.';
+  return '<p>'+text+'</p><p>'+next+'</p><div class="buttons">'+
+    (game.canUndo?'<button id="loop-undo" class="secondary">'+icon('undo')+'Undo</button>':'')+
+    (game.assisted?'<button class="primary" data-close>Keep playing</button>':'<button id="record-loss" class="primary">Record loss</button>')+'</div>';
+}
 function resultView(){
   const win=game.result==='won';
   const stats=game.stats(game.state.mode);
   const best=win?stats.fastWin:stats.fastLoss;
-  const text=win?'Every card is home.':'No available card move remains.';
+  const text=win?'Every card is home.':'No way forward remains under these rules.';
   return '<div class="result">'+icon(win?'trophy':'decks')+'<p>'+text+'</p><strong>'+timeText(game.elapsed,true)+'</strong><p>'+game.count+' moves · '+modes[game.state.mode]+'</p>'+
-    (best?.ms===game.elapsed?'<span class="best">Personal best · Fastest '+(win?'win':'loss')+'</span>':'')+'</div>'+
+    (game.assisted?'<span class="best">Recorded separately under Draw 1</span>':best?.ms===game.elapsed?'<span class="best">Personal best · Fastest '+(win?'win':'loss')+'</span>':'')+'</div>'+
     '<button class="primary wide" id="random">'+icon('shuffle')+'Play another</button>'+
     '<div class="buttons"><button class="secondary" id="restart">Replay</button><button class="secondary" data-open="records">Records</button></div>';
 }
 function showPanel(name,keep=false){
   if(busy)return;
   if(!keep){recordMode=game.state.mode;newSuits=game.state.suits;resetRecords();}
+  if(name==='records'&&!keep && game.assisted)recordVariant='override';
   message('');
   clearChoice();
   cancelGesture();
@@ -2421,11 +2605,12 @@ function showPanel(name,keep=false){
   activePanel=name;
   const titles={records:'Records',decks:'Decks & table',identity:'Deal details',deal:'New deal',help:'How to play '+modes[game.state.mode],end:game.result==='won'?'You won!':'No moves left'};
   titles.repeat='Replay this deal?';
+  titles.blocked=game.state.mode==='klondike'?'Draw 3 dead end':'Dead end';
   if(name==='help'){
     if(!atHome())guideMode=game.state.mode;
     titles.help='How to play '+modes[guideMode];
   }
-  const views={records:showRecords,decks:decksView,identity:identityView,deal:dealView,help:helpView,end:resultView,repeat:replayView};
+  const views={records:showRecords,decks:decksView,identity:identityView,deal:dealView,help:helpView,end:resultView,repeat:replayView,blocked:blockedView};
   $('#dialog-title').textContent=titles[name];
   content.innerHTML=views[name]();
   panel.dataset.panel=name;
@@ -2449,7 +2634,7 @@ function navigateHistory(redo){
   if(redo?game.redo():game.undo()){
     sound('move');
     message('');
-    renderTable('history');
+    renderTable(redo?'redo':'history');
   }
 }
 async function copyDeal(b){
@@ -2480,6 +2665,20 @@ document.addEventListener('click',async e=>{
   const b=e.target.closest('button');
   if(!b || busy || !game)return;
   const data=b.dataset;
+  if(b.id==='loop-undo'){
+    panel.close();
+    return navigateHistory(false);
+  }
+  if(b.id==='record-loss'){
+    if(game.state===blockedState && game.recordDeadEnd()){
+      renderTable();
+      showPanel('end');
+    }else{
+      panel.close();
+      message('The position changed. No loss was recorded.');
+    }
+    return;
+  }
   if(data.guide){guideMode=data.guide;return showPanel('help');}
   if(data.guidePlay){panel.close();return playChoice(data.guidePlay);}
   if(b.id==='guided-hint'){panel.close();return showHint();}
@@ -2541,12 +2740,7 @@ document.addEventListener('click',async e=>{
     case 'restart': if(game.restart())startHand();break;
     case 'copy': await copyDeal(b);break;
     case 'sound': settings.sound=!settings.sound;applyAppearance();sound('move');break;
-    case 'expand':
-      try{
-        if(document.fullscreenElement)await document.exitFullscreen();
-        else await document.documentElement.requestFullscreen();
-      }catch{message('Full screen is unavailable in this browser.');}
-      break;
+    case 'expand': await setExpanded(!expanded());break;
     case 'undo': navigateHistory(false);break;
     case 'redo': navigateHistory(true);break;
     case 'hint': showHint();break;
@@ -2561,7 +2755,12 @@ document.addEventListener('keydown',e=>{
     return;
   }
   switch(k){
-    case 'escape':cancelGesture();clearChoice();message('');break;
+    case 'escape':
+      if(expanded()&&!pointer&&!selection)setExpanded(false);
+      cancelGesture();clearChoice();message('');break;
+    case 'f11':
+      if(SolitaireStorage.desktop){e.preventDefault();setExpanded(!expanded());}
+      break;
     case 'h':showHint();break;
     case 'n':showPanel('deal');break;
     case '?':showPanel('help');break;
@@ -2571,12 +2770,51 @@ document.addEventListener('keydown',e=>{
       e.preventDefault();draw(e.shiftKey);break;
   }
 });
-document.addEventListener('fullscreenchange',()=>{
+function expanded(){
+  return !!document.fullscreenElement || document.body.classList.contains('expanded');
+}
+function reflectExpansion(enabled){
+  document.body.classList.toggle('expanded',enabled);
   const b=$('#expand');
-  b.innerHTML=icon(document.fullscreenElement?'shrink':'expand');
-  b.title=document.fullscreenElement?'Exit full screen':'Full screen';
+  b.innerHTML=icon(enabled?'shrink':'expand');
+  b.title=enabled?'Exit full screen':'Full screen';
   b.setAttribute('aria-label',b.title);
+  b.setAttribute('aria-pressed',String(enabled));
+  if(game&&!atHome())renderTable();
+}
+function preferExpansion(enabled){
+  settings.fullScreen=enabled;
+  try{storage?.setItem('solitaire.appearance',JSON.stringify(settings));}catch{}
+}
+async function setExpanded(enabled){
+  preferExpansion(enabled);
+  if(SolitaireStorage.desktop){
+    window.chrome.webview.postMessage(enabled?'enter-fullscreen':'leave-fullscreen');
+    return;
+  }
+  if(!enabled){
+    if(document.fullscreenElement)await document.exitFullscreen().catch(()=>{});
+    reflectExpansion(!!document.fullscreenElement);
+    message('');
+    return;
+  }
+  // Keep the native request inside the click handler, before any async work.
+  try{
+    await document.documentElement.requestFullscreen({navigationUI:'hide'});
+  }catch{
+    reflectExpansion(true);
+    message('Table expanded. For browser full screen, press F11. Esc restores the table.',4800);
+  }
+}
+document.addEventListener('fullscreenchange',()=>{
+  reflectExpansion(!!document.fullscreenElement);
+  if(!document.fullscreenElement && !document.hidden)preferExpansion(false);
 });
+if(SolitaireStorage.desktop){
+  window.chrome.webview.addEventListener('message',e=>{
+    if(e.data==='fullscreen-on'||e.data==='fullscreen-off')reflectExpansion(e.data==='fullscreen-on');
+  });
+}
 document.addEventListener('visibilitychange',syncClock);
 window.addEventListener('pagehide',()=>game?.pause());
 window.addEventListener('pageshow',syncClock);
@@ -2602,6 +2840,7 @@ async function openGame(){
   game=new GameSession(saveStore,firstHand,true);
   document.body.classList.remove('loading');
   showHome();
+  if(settings.fullScreen && SolitaireStorage.desktop)setExpanded(true);
   function checkSave(){
     if(!game.persistent)storageIssue('Unable to save. Close other copies and reopen the game. Changes here are temporary.');
   }

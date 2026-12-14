@@ -90,10 +90,10 @@ test('terminal result is committed once and cannot be undone after reload', () =
   vm.runInNewContext(fs.readFileSync(require.resolve('./session.js'), 'utf8'), context);
   const storage = new Storage();
   const game = new context.GameSession(storage, '1');
-  assert.equal(game.play({ type: 'draw', count: 1 }), true);
+  assert.equal(game.play({ type: 'draw', count: 3 }), true);
   assert.equal(game.result, 'won');
   assert.equal(game.stats('klondike').wins, 1);
-  assert.equal(game.stats('klondike').fastWin.overrides, 1);
+  assert.equal(game.stats('klondike').fastWin.overrides, 0);
   assert.equal(game.undo(), false);
   assert.equal(game.play({ type: 'draw', count: 1 }), false);
   const loaded = new context.GameSession(storage);
@@ -102,7 +102,7 @@ test('terminal result is committed once and cannot be undone after reload', () =
   assert.equal(loaded.undo(), false);
   assert.equal(loaded.restart(), true);
   assert.equal(loaded.stats('klondike').wins, 1);
-  assert.equal(loaded.play({ type: 'draw', count: 1 }), true);
+  assert.equal(loaded.play({ type: 'draw', count: 3 }), true);
   assert.equal(loaded.stats('klondike').wins, 2);
 });
 
@@ -185,4 +185,62 @@ test('legacy metadata-free saves load without logging synthetic events', () => {
   assert.equal(loaded.events.length, 0);
   loaded.restart();
   assert.equal(loaded.events[0].overrides, 1);
+});
+
+test('assistance survives undo and excludes a win from standard statistics', () => {
+  const fakeEngine = {
+    create(mode, suits, number) { return { mode, suits, number: number || '1', crc: '12345678', step: 0 }; },
+    apply(state) { return { ...state, step: state.step + 1 }; },
+    outcome(state) { return state.step >= 2 ? 'won' : 'playing'; },
+    analyzeDeadEnd() { return 'blocked'; }
+  };
+  const context = { Solitaire: fakeEngine, Date, JSON };
+  vm.runInNewContext(fs.readFileSync(require.resolve('./session.js'), 'utf8'), context);
+  const game = new context.GameSession(new Storage(), '1');
+  game.play({ type: 'draw', count: 1 }); game.undo();
+  assert.equal(game.assisted, true);
+  assert.equal(game.recordDeadEnd(), false);
+  game.play({ type: 'draw', count: 3 }); game.play({ type: 'draw', count: 3 });
+  assert.equal(game.result, 'won'); assert.equal(game.events[0].overrides, 1);
+  assert.equal(game.stats('klondike').wins, 0);
+});
+
+test('proof is required and active branch states exclude redo', () => {
+  let proof = 'unknown';
+  const fakeEngine = {
+    create(mode, suits, number) { return { mode, suits, number: number || '1', crc: '12345678', step: 0 }; },
+    apply(state) { return { ...state, step: state.step + 1 }; },
+    outcome() { return 'playing'; }, analyzeDeadEnd() { return proof; }
+  };
+  const context = { Solitaire: fakeEngine, Date, JSON };
+  vm.runInNewContext(fs.readFileSync(require.resolve('./session.js'), 'utf8'), context);
+  const storage = new Storage(), game = new context.GameSession(storage, '1');
+  game.play({ type: 'draw', count: 3 }); game.undo();
+  assert.equal(game.recentStates().length, 1);
+  assert.equal(game.recordDeadEnd(), false);
+  proof = 'blocked'; assert.equal(game.recordDeadEnd(), true);
+  assert.equal(game.recordDeadEnd(), false);
+  assert.equal(new context.GameSession(storage).stats('klondike').losses, 1);
+});
+
+test('migrates assisted legacy totals once and fails visibly on conflicts', () => {
+  const storage = new Storage();
+  new GameSession(storage, '1');
+  const key = 'solitaire.session.v1', data = JSON.parse(storage.data[key]);
+  delete data.standardStatsMigrated;
+  const initial = globalThis.Solitaire.create('klondike', 1, '1');
+  const base = { mode: 'klondike', suits: 1, number: '1', crc: initial.crc, result: 'won', ms: 50, moves: 10, overrides: 1 };
+  storage.events = [{ ...base, id: 'assisted' }, { ...base, id: 'standard', ms: 100, overrides: 0 }];
+  data.stats.klondike.wins = 3;
+  data.stats.klondike.fastWin = { ms: 50, number: '1', crc: initial.crc, suits: 1, moves: 10, overrides: 1 };
+  storage.data[key] = JSON.stringify(data);
+  const migrated = new GameSession(storage);
+  assert.equal(migrated.stats('klondike').wins, 2);
+  assert.equal(migrated.stats('klondike').fastWin.ms, 100);
+  assert.equal(new GameSession(storage).stats('klondike').wins, 2);
+  delete data.standardStatsMigrated; storage.data[key] = JSON.stringify(data);
+  storage.events.push({ ...storage.events[0], ms: 60 });
+  const conflict = new GameSession(storage);
+  assert.equal(conflict.persistent, false);
+  assert.equal(storage.data[key], JSON.stringify(data));
 });

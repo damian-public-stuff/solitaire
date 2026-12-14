@@ -12,6 +12,7 @@ const settings={
   felt:Object.hasOwn(felts,prefs.felt)?prefs.felt:'green',
   flat:prefs.flat===true,
   large:prefs.large===true,
+  fullScreen:prefs.fullScreen===true,
   sound:prefs.sound!==false
 };
 // The first hand has a verified draw-three solution. All later random hands use crypto.
@@ -114,11 +115,14 @@ function refreshHUD(){
     special.innerHTML='<button data-open="identity" class="small-action">CRC '+s.crc+' '+icon('info')+'</button><button class="small-action" data-open="records">W/L '+r.wins+' : '+r.losses+'</button>';
   } else if(s.mode==='spider'){
     special.innerHTML='<button class="small-action" data-open="deal">'+s.suits+' suit'+(s.suits===1?'':'s')+' · '+s.completed.length+' of 8 runs '+icon('info')+'</button>';
+  } else if(game.assisted){
+    special.innerHTML='<button data-open="records" class="small-action">Draw 1 used · Separate records '+icon('info')+'</button>';
   }
 }
 function perform(action,origin){
+  const wasStandard=!game.assisted;
   if(busy || atHome() || panel.open || !game.play(action))return false;
-  message('');
+  message(wasStandard&&game.assisted?'Draw 1 used. This deal is now separate from your Draw 3 records.':'',4300);
   sound(game.result==='won'?'won':action.type);
   renderTable(action.type,origin);
   if(game.result!=='playing')showPanel('end');
@@ -226,7 +230,8 @@ function helpView(){
       steps:[
         ['1. Start with the aces','Build each top-right foundation up in one suit from ace to king. Complete all four to win.'],
         ['2. Turn over hidden cards','Stack cards in descending order, alternating colors. Move a card or a whole ordered run. Only a king or a run starting with a king fills an empty column.'],
-        ['3. Draw from the stock','Click the stack or press Space to draw three. Only the top waste card can move. Choose Draw 1, right-click the stock, or press 1 for a single draw. Recycle the waste when the stack is empty.']
+        ['3. Draw from the stock','Click the stack or press Space to draw three. Only the top waste card can move. Recycle the waste when the stock is empty. A short final packet still counts as Draw 3.'],
+        ['4. Keep a standard score','Draw 1, right-click, Shift-click and the 1 key take a single card. Using one of these overrides moves the entire deal into separate Draw 1 records, even if you undo it. Hints use Draw 3 only.']
       ]
     }
   };
@@ -241,19 +246,30 @@ function helpView(){
     '<div class="keys"><span>Undo / redo</span><kbd>Ctrl Z / Ctrl Y</kbd><span>Hint</span><kbd>H</kbd><span>New deal</span><kbd>N</kbd><span>Help</span><kbd>?</kbd><span>Cancel selection</span><kbd>Esc</kbd></div><br></details>'+
     (atHome()?'':'<button data-open="identity" class="link">View this deal’s number and CRC '+icon('arrow')+'</button>');
 }
+function blockedView(){
+  const standard=game.state.mode==='klondike';
+  const rules=standard?' using Draw 3':'';
+  const text='Every available route'+rules+' leads back to positions with no way to finish.';
+  const next=game.assisted?'You can undo or keep playing with the override. This deal is outside your Draw 3 records.':
+    'Undo to try an earlier choice, or record a loss to end this game. Nothing has been counted yet.';
+  return '<p>'+text+'</p><p>'+next+'</p><div class="buttons">'+
+    (game.canUndo?'<button id="loop-undo" class="secondary">'+icon('undo')+'Undo</button>':'')+
+    (game.assisted?'<button class="primary" data-close>Keep playing</button>':'<button id="record-loss" class="primary">Record loss</button>')+'</div>';
+}
 function resultView(){
   const win=game.result==='won';
   const stats=game.stats(game.state.mode);
   const best=win?stats.fastWin:stats.fastLoss;
-  const text=win?'Every card is home.':'No available card move remains.';
+  const text=win?'Every card is home.':'No way forward remains under these rules.';
   return '<div class="result">'+icon(win?'trophy':'decks')+'<p>'+text+'</p><strong>'+timeText(game.elapsed,true)+'</strong><p>'+game.count+' moves · '+modes[game.state.mode]+'</p>'+
-    (best?.ms===game.elapsed?'<span class="best">Personal best · Fastest '+(win?'win':'loss')+'</span>':'')+'</div>'+
+    (game.assisted?'<span class="best">Recorded separately under Draw 1</span>':best?.ms===game.elapsed?'<span class="best">Personal best · Fastest '+(win?'win':'loss')+'</span>':'')+'</div>'+
     '<button class="primary wide" id="random">'+icon('shuffle')+'Play another</button>'+
     '<div class="buttons"><button class="secondary" id="restart">Replay</button><button class="secondary" data-open="records">Records</button></div>';
 }
 function showPanel(name,keep=false){
   if(busy)return;
   if(!keep){recordMode=game.state.mode;newSuits=game.state.suits;resetRecords();}
+  if(name==='records'&&!keep && game.assisted)recordVariant='override';
   message('');
   clearChoice();
   cancelGesture();
@@ -261,11 +277,12 @@ function showPanel(name,keep=false){
   activePanel=name;
   const titles={records:'Records',decks:'Decks & table',identity:'Deal details',deal:'New deal',help:'How to play '+modes[game.state.mode],end:game.result==='won'?'You won!':'No moves left'};
   titles.repeat='Replay this deal?';
+  titles.blocked=game.state.mode==='klondike'?'Draw 3 dead end':'Dead end';
   if(name==='help'){
     if(!atHome())guideMode=game.state.mode;
     titles.help='How to play '+modes[guideMode];
   }
-  const views={records:showRecords,decks:decksView,identity:identityView,deal:dealView,help:helpView,end:resultView,repeat:replayView};
+  const views={records:showRecords,decks:decksView,identity:identityView,deal:dealView,help:helpView,end:resultView,repeat:replayView,blocked:blockedView};
   $('#dialog-title').textContent=titles[name];
   content.innerHTML=views[name]();
   panel.dataset.panel=name;
@@ -289,7 +306,7 @@ function navigateHistory(redo){
   if(redo?game.redo():game.undo()){
     sound('move');
     message('');
-    renderTable('history');
+    renderTable(redo?'redo':'history');
   }
 }
 async function copyDeal(b){
@@ -320,6 +337,20 @@ document.addEventListener('click',async e=>{
   const b=e.target.closest('button');
   if(!b || busy || !game)return;
   const data=b.dataset;
+  if(b.id==='loop-undo'){
+    panel.close();
+    return navigateHistory(false);
+  }
+  if(b.id==='record-loss'){
+    if(game.state===blockedState && game.recordDeadEnd()){
+      renderTable();
+      showPanel('end');
+    }else{
+      panel.close();
+      message('The position changed. No loss was recorded.');
+    }
+    return;
+  }
   if(data.guide){guideMode=data.guide;return showPanel('help');}
   if(data.guidePlay){panel.close();return playChoice(data.guidePlay);}
   if(b.id==='guided-hint'){panel.close();return showHint();}
@@ -381,12 +412,7 @@ document.addEventListener('click',async e=>{
     case 'restart': if(game.restart())startHand();break;
     case 'copy': await copyDeal(b);break;
     case 'sound': settings.sound=!settings.sound;applyAppearance();sound('move');break;
-    case 'expand':
-      try{
-        if(document.fullscreenElement)await document.exitFullscreen();
-        else await document.documentElement.requestFullscreen();
-      }catch{message('Full screen is unavailable in this browser.');}
-      break;
+    case 'expand': await setExpanded(!expanded());break;
     case 'undo': navigateHistory(false);break;
     case 'redo': navigateHistory(true);break;
     case 'hint': showHint();break;
@@ -401,7 +427,12 @@ document.addEventListener('keydown',e=>{
     return;
   }
   switch(k){
-    case 'escape':cancelGesture();clearChoice();message('');break;
+    case 'escape':
+      if(expanded()&&!pointer&&!selection)setExpanded(false);
+      cancelGesture();clearChoice();message('');break;
+    case 'f11':
+      if(SolitaireStorage.desktop){e.preventDefault();setExpanded(!expanded());}
+      break;
     case 'h':showHint();break;
     case 'n':showPanel('deal');break;
     case '?':showPanel('help');break;
@@ -411,12 +442,51 @@ document.addEventListener('keydown',e=>{
       e.preventDefault();draw(e.shiftKey);break;
   }
 });
-document.addEventListener('fullscreenchange',()=>{
+function expanded(){
+  return !!document.fullscreenElement || document.body.classList.contains('expanded');
+}
+function reflectExpansion(enabled){
+  document.body.classList.toggle('expanded',enabled);
   const b=$('#expand');
-  b.innerHTML=icon(document.fullscreenElement?'shrink':'expand');
-  b.title=document.fullscreenElement?'Exit full screen':'Full screen';
+  b.innerHTML=icon(enabled?'shrink':'expand');
+  b.title=enabled?'Exit full screen':'Full screen';
   b.setAttribute('aria-label',b.title);
+  b.setAttribute('aria-pressed',String(enabled));
+  if(game&&!atHome())renderTable();
+}
+function preferExpansion(enabled){
+  settings.fullScreen=enabled;
+  try{storage?.setItem('solitaire.appearance',JSON.stringify(settings));}catch{}
+}
+async function setExpanded(enabled){
+  preferExpansion(enabled);
+  if(SolitaireStorage.desktop){
+    window.chrome.webview.postMessage(enabled?'enter-fullscreen':'leave-fullscreen');
+    return;
+  }
+  if(!enabled){
+    if(document.fullscreenElement)await document.exitFullscreen().catch(()=>{});
+    reflectExpansion(!!document.fullscreenElement);
+    message('');
+    return;
+  }
+  // Keep the native request inside the click handler, before any async work.
+  try{
+    await document.documentElement.requestFullscreen({navigationUI:'hide'});
+  }catch{
+    reflectExpansion(true);
+    message('Table expanded. For browser full screen, press F11. Esc restores the table.',4800);
+  }
+}
+document.addEventListener('fullscreenchange',()=>{
+  reflectExpansion(!!document.fullscreenElement);
+  if(!document.fullscreenElement && !document.hidden)preferExpansion(false);
 });
+if(SolitaireStorage.desktop){
+  window.chrome.webview.addEventListener('message',e=>{
+    if(e.data==='fullscreen-on'||e.data==='fullscreen-off')reflectExpansion(e.data==='fullscreen-on');
+  });
+}
 document.addEventListener('visibilitychange',syncClock);
 window.addEventListener('pagehide',()=>game?.pause());
 window.addEventListener('pageshow',syncClock);
@@ -442,6 +512,7 @@ async function openGame(){
   game=new GameSession(saveStore,firstHand,true);
   document.body.classList.remove('loading');
   showHome();
+  if(settings.fullScreen && SolitaireStorage.desktop)setExpanded(true);
   function checkSave(){
     if(!game.persistent)storageIssue('Unable to save. Close other copies and reopen the game. Changes here are temporary.');
   }

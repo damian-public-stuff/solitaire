@@ -22,6 +22,7 @@ const getPile = key => table.querySelector('[data-pile="'+key+'"]');
 const movable = (from,count) => legal.filter(a => a.type==='move' && a.from===from && a.count===count);
 let legal = [], selection = null, pointer = null, noticeTimer, hintTimer;
 let finishSequence = [];
+let checkRevision=0, blockedState=null;
 const faceCache = new Map();
 function faceSVG(c,largeIndex) {
   const key = [settings.deck,c.rank,c.suit,largeIndex].join('-');
@@ -80,6 +81,7 @@ function tableLayout(s) {
   return {cw,ch,step,width,height,left:(w-width)/2,top,spacing,gapY,upperHeight,upperWidth,available,scroll:reach>maxSpace+.1};
 }
 function renderTable(effect='none', origin) {
+  checkRevision++;
   cancelGesture();
   clearChoice();
   const s=game.state, mode=s.mode, layout=tableLayout(s);
@@ -132,7 +134,7 @@ function renderTable(effect='none', origin) {
     const canDraw=s.stock.length?'':'disabled';
     html+='<div class="draw-controls" style="'+pos(0,ch+4)+';width:'+px(controlsWidth)+';height:'+px(gapY-4)+'">'+
       '<button class="small-action" data-draw="3" '+canDraw+' title="Draw three (Space)">'+icon('three')+'Draw 3</button>'+
-      '<button class="small-action" data-draw="1" '+canDraw+' title="Draw just one this time (1)">'+icon('one')+'Draw 1</button></div>';
+      '<button class="small-action" data-draw="1" '+canDraw+' title="Draw one (1) · Moves this deal out of Draw 3 records">'+icon('one')+'Draw 1</button></div>';
   }
   if(mode==='freecell'){
     s.cells.forEach((cell,i)=>{
@@ -173,6 +175,7 @@ function renderTable(effect='none', origin) {
   legal=game.result==='playing'?Solitaire.moves(s):[];
   if(animated) animateCards(effect,old,layout);
   refreshHUD();
+  if(effect==='start' || effect==='redo' || effect==='move' || effect==='recycle' || effect==='draw')checkForLoop(false,effect==='start');
 }
 function animateCards(effect,old,layout){
   const stockRect=getPile('stock')?.getBoundingClientRect();
@@ -283,9 +286,38 @@ function handleCard(el,event){
 function showHint(){
   if(game.result!=='playing')return showPanel('end');
   clearChoice();
-  const a=Solitaire.hint(game.state);
-  if(!a)return message('No available moves.');
   game.hintUsed();
+  checkForLoop(true);
+}
+function checkForLoop(requested=false,resumed=false){
+  if(busy || panel.open || atHome() || game.result!=='playing')return;
+  const board=game.state, history=game.recentStates();
+  const distance=Solitaire.repeatDistance(history);
+  if(!requested && !distance && !(resumed && game.count>0))return;
+  const revision=++checkRevision;
+  const search=Solitaire.inspectLoop(board,history);
+  function scan(){
+    if(revision!==checkRevision || game.state!==board || game.result!=='playing' || panel.open || atHome() || pointer || selection)return;
+    const until=performance.now()+7;
+    let step;
+    do{step=search.next();}while(!step.done && performance.now()<until);
+    if(!step.done){setTimeout(scan,0);return;}
+    const {status,action}=step.value;
+    if(status==='blocked'){
+      blockedState=board;
+      showPanel('blocked');
+    }else if(requested){
+      if(action)displayHint(action);
+      else message('No new move found. Try Undo to revisit an earlier choice.',4300);
+    }else if(distance && status==='unknown'){
+      message('This position has repeated. An exit may still exist. Try Undo or Hint.',4200);
+    }else if(distance && status==='open' && distance<=2){
+      message('Back at the same position. Hint can show a different route.',3400);
+    }
+  }
+  scan();
+}
+function displayHint(a){
   if(a.type==='move'){
     const source=getPile(a.from);
     const c=cardsIn(game.state,a.from).at(-a.count);
@@ -296,7 +328,7 @@ function showHint(){
     message('Move the '+describe(c)+' to '+text+'.',3600);
   }else{
     getPile('stock').firstElementChild.classList.add('suggest');
-    message(a.type==='deal'?'Deal another row.':a.type==='recycle'?'Recycle the waste.':'Draw from the stock.');
+    message(a.type==='deal'?'Deal another row.':a.type==='recycle'?'Recycle the waste.':'Draw the next packet from the stock.');
   }
   hintTimer=setTimeout(clearChoice,3700);
 }

@@ -39,3 +39,37 @@ test('winning requires all distinct cards and no remaining stock', () => {
   s.stock.push(card(1));
   assert.notEqual(game.outcome(s), 'won');
 });
+
+test('a repeating transfer with only a Draw 1 escape is a Draw 3 dead end', () => {
+  const s = empty('klondike');
+  s.tableau[0] = [card(10, 3), card(9, 1)];
+  s.tableau[1] = [card(10, 0)];
+  s.tableau[2] = [card(7, 2, false), card(5, 0)];
+  s.waste = [card(1), card(4, 3), card(12, 1)];
+  const moved = game.apply(s, {type:'move', from:'t0', to:'t1', count:1});
+  const back = game.apply(moved, {type:'move', from:'t1', to:'t0', count:1});
+  assert.equal(game.repeatDistance([s,moved,back]), 2);
+  assert.equal(game.outcome(s), 'playing');
+  assert.equal(game.analyzeDeadEnd(s), 'blocked');
+  assert.equal(game.inspectLoop(s, [s], 1).next().value.status, 'unknown');
+  const recycled = game.apply(s, {type:'recycle'});
+  const single = game.apply(recycled, {type:'draw', count:1});
+  assert.ok(game.apply(single, {type:'move', from:'w', to:'f0', count:1}));
+  assert.equal(game.hint(recycled,[s,recycled]), null);
+  assert.deepEqual(game.hint(recycled), {type:'draw',count:3});
+});
+
+test('a reversible move does not imply a loss when the last short packet has an exit', () => {
+  const s = empty('klondike');
+  s.tableau[0] = [card(10, 3), card(9, 1)];
+  s.tableau[1] = [card(10, 0)];
+  s.waste = [card(6), card(5), card(3), card(1)];
+  const first = game.apply(s, {type:'move', from:'t0', to:'t1', count:1});
+  assert.deepEqual(game.hint(first, [s,first]), {type:'move',from:'w',to:'f0',count:1});
+  const stock = game.apply(s, {type:'recycle'});
+  assert.equal(game.analyzeDeadEnd(stock), 'open');
+  const last = game.apply(stock, {type:'draw',count:3});
+  assert.equal(last.stock.length, 1);
+  assert.equal(game.analyzeDeadEnd(last), 'open');
+  assert.equal(game.repeatDistance([s,first,last]), 0);
+});

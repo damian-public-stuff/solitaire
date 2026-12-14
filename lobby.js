@@ -34,6 +34,7 @@ function showHome(){
   home.scrollTop=0;
 }
 function playChoice(mode){
+  if(atHome() && settings.fullScreen && !expanded())setExpanded(true);
   if(!game.switchMode(mode))return;
   if(game.result!=='playing')game.newDeal(game.state.suits);
   document.body.classList.remove('at-home');
@@ -71,14 +72,15 @@ function trendChart(days){
     '<div class="axis"><span>'+label(days[0])+'</span><span>Today</span></div>';
 }
 function showRecords(){
-  const all=recordDays===0&&recordVariant==='all';
-  const info=Trends.summarize([...archiveEvents,...game.events],recordMode,recordVariant,recordDays);
+  const variant=recordMode==='klondike' && recordVariant==='all'?'standard':recordVariant;
+  const all=recordDays===0&&(variant==='all'||variant==='standard');
+  const info=Trends.summarize([...archiveEvents,...game.events],recordMode,variant,recordDays);
   const stats=all?game.stats(recordMode):info;
   const tabs=Object.entries(modes).map(([id,name])=>'<button data-record="'+id+'" aria-pressed="'+(id===recordMode)+'">'+name+'</button>').join('');
   const windows=[[0,'Lifetime'],[7,'7 days'],[30,'30 days']].map(([n,label])=>'<button data-days="'+n+'" aria-pressed="'+(recordDays===n)+'">'+label+'</button>').join('');
-  const variants=recordMode==='klondike'?[['all','All draws'],['standard','Draw 3 only'],['override','Used Draw 1']]:
+  const variants=recordMode==='klondike'?[['standard','Draw 3 only'],['override','Used Draw 1']]:
     recordMode==='spider'?[['all','All suits'],['1','1 suit'],['2','2 suits'],['4','4 suits']]:[];
-  const filter=variants.length?'<select id="variant" aria-label="Rule variant">'+variants.map(([id,label])=>'<option value="'+id+'" '+(recordVariant===id?'selected':'')+'>'+label+'</option>').join('')+'</select>':'';
+  const filter=variants.length?'<select id="variant" aria-label="Rule variant">'+variants.map(([id,label])=>'<option value="'+id+'" '+(variant===id?'selected':'')+'>'+label+'</option>').join('')+'</select>':'';
   const streak=info.winStreak?info.winStreak+' won':info.lossStreak?info.lossStreak+' lost':'—';
   const metrics=[
     ['Avg. win time',info.avgWinMs===null?'—':timeText(Math.round(info.avgWinMs))],
@@ -96,7 +98,7 @@ function showRecords(){
     (prior?'<p class="note">Lifetime scores include earlier records. Dated history and streaks start with the first game logged in this version.</p>':'')+
     (recordDays?trendChart(info.daily):'')+
     '<div class="metrics">'+metrics.map(([label,value])=>'<div><b>'+value+'</b>'+label+'</div>').join('')+'</div>'+
-    '<p class="note">Only games with no moves left count as losses. Replacing a started game ends its streak and excludes it from averages and action totals.</p>'+
+    '<p class="note">'+(recordMode==='klondike'?'Draw 1 games are tracked separately, even after undo. ':'')+'A proven dead end can be recorded as a loss. Replacing a started game ends its streak without counting a loss.</p>'+
     '<h2>Game history</h2>'+historyView(info.rows)+
     '<p class="note">'+(game.persistent?(SolitaireStorage.desktop?'Saved in SQLite on this PC.':'Saved in this browser on this device.'):'Saving is unavailable.')+'</p>';
 }

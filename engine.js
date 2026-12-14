@@ -293,24 +293,102 @@
     }
     return 'lost';
   }
-  function hint(s) {
-    const all = moves(s), candidates = all.filter(a => a.type === 'move' && progress(s, a));
-    function score(a) {
-      const src = pile(s, a.from), dst = pile(s, a.to), moving = src[src.length - a.count];
-      let n = 0;
-      if (a.from[0] === 't' && src.length > a.count && !src[src.length - a.count - 1].up) n += 100;
-      if (a.to[0] === 'f') n += 70;
-      if (a.from === 'w') n += 50;
-      if (a.from[0] === 'c') n += 40;
-      if (s.mode === 'spider' && dst.length && top(dst).suit === moving.suit) n += 30;
-      if (a.to[0] === 'c') n -= 15;
-      if (a.from[0] === 'f') n -= 100;
-      return n;
-    }
-    candidates.sort((a, b) => score(b) - score(a));
-    return candidates[0] || all.find(a => a.type !== 'move') || null;
+  // A column's screen position and the order of the free cells do not affect
+  // future moves. The order of the stock and waste does. Keep these two piles
+  // separate even when one is empty.
+  function positionKey(s) {
+    const encode = p => p.map(c => String.fromCharCode(65 + 13*c.suit + c.rank + (c.up ? 0 : 64))).join('');
+    return [
+      s.mode, s.suits, s.tableau.map(encode).sort().join(','), s.cells.map(encode).sort().join(','),
+      s.foundations.map(p=>p.length).join(','), s.completed.length, encode(s.stock), encode(s.waste)
+    ].join('|');
   }
-  const api = {create, moves, apply, outcome, hint, total, carryLimit, stackValid};
+  function repeatDistance(history) {
+    if(history.length<2)return 0;
+    const key=positionKey(history.at(-1));
+    for(let i=history.length-2;i>=0;i--){
+      if(positionKey(history[i])===key)return history.length-1-i;
+    }
+    return 0;
+  }
+  function orderedMoves(s) {
+    const all=moves(s).filter(a=>a.type!=='draw'||a.count===3);
+    function score(a){
+      if(a.type==='deal')return -5;
+      if(a.type!=='move')return -10;
+      const src=pile(s,a.from), dst=pile(s,a.to), moving=src[src.length-a.count];
+      if(!progress(s,a))return -1000;
+      if(src.length>a.count && !src.at(-a.count-1).up)return 200;
+      if(a.to[0]==='f')return 100;
+      if(a.from==='w')return 70;
+      if(a.from[0]==='f')return -100;
+      if(a.to[0]==='c')return -20;
+      if(s.mode==='spider' && dst.length && top(dst).suit===moving.suit)return 40;
+      return a.from[0]==='c'?30:10;
+    }
+    return all.sort((a,b)=>score(b)-score(a));
+  }
+
+  // Search only the reversible part of a position. Reaching a reveal, a stock
+  // card that can be played, or another irreversible advance is an exit.
+  // The search never needs to inspect the card underneath a face-down card.
+  // Only complete exhaustion is proof; a budget cutoff is inconclusive.
+  function* inspectLoop(start,history=[],budget=1400) {
+    if(won(start))return {status:'open',action:null};
+    const exposed=new Set();
+    for(const s of history)for(const c of s.waste)exposed.add(c.id);
+    const prior=new Set(history.map(positionKey));
+    const visited=new Set([positionKey(start)]);
+    const queue=[{s:start,first:null}];
+    let fallback=null;
+    for(let i=0;i<queue.length;i++){
+      const {s,first}=queue[i];
+      queue[i]=null;
+      const actions=orderedMoves(s);
+      for(const a of actions){
+        const choice=first||a;
+        if(a.type==='deal')return {status:'open',action:choice};
+        if(a.type==='draw' && history.length && s.stock.slice(-3).some(c=>!exposed.has(c.id))){
+          // A packet the player has never seen is a reason to explore, not a
+          // license to inspect the next three cards when choosing a hint.
+          return {status:'open',action:choice};
+        }
+        if(a.type==='move'){
+          const source=pile(s,a.from);
+          if(a.from==='w' || (a.to[0]==='f' && s.mode==='freecell') ||
+            (source.length>a.count && !source.at(-a.count-1).up)){
+            return {status:'open',action:choice};
+          }
+          if(!progress(s,a))continue;
+        }
+        const next=apply(s,a);
+        if(!next)return {status:'unknown',action:null};
+        if(next.completed.length>s.completed.length || won(next))return {status:'open',action:choice};
+        const key=positionKey(next);
+        if(visited.has(key))continue;
+        visited.add(key);
+        if(!first && !prior.has(key) && !fallback && a.from?.[0]!=='f')fallback=a;
+        queue.push({s:next,first:choice});
+      }
+      if(visited.size>budget)return {status:'unknown',action:fallback};
+      yield;
+    }
+    return {status:'blocked',action:null,positions:visited.size};
+  }
+  function analyzeDeadEnd(s){
+    const it=inspectLoop(s);
+    let step;
+    do {step=it.next();} while(!step.done);
+    return step.value.status;
+  }
+  function hint(s,history=[s]){
+    const it=inspectLoop(s,history);
+    let step;
+    do {step=it.next();} while(!step.done);
+    return step.value.action;
+  }
+  const api = {create, moves, apply, outcome, hint, total, carryLimit, stackValid,
+    positionKey, repeatDistance, inspectLoop, analyzeDeadEnd};
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.Solitaire = api;
 })(globalThis);

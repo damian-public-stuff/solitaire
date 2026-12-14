@@ -58,6 +58,7 @@ internal sealed class MainForm : Form
     private FormBorderStyle previousBorder;
     private FormWindowState previousState;
     private Rectangle previousBounds;
+    private bool fullScreen;
     private readonly string? testRoot;
     private readonly bool smoke;
     private int smokeStage;
@@ -80,6 +81,7 @@ internal sealed class MainForm : Form
             StartPosition = FormStartPosition.Manual;
             Location = new Point(-32000, -32000);
             ShowInTaskbar = false;
+            Opacity = 0;
             smokeTimer.Tick += (_, _) => FinishSmoke(false, "Timed out waiting for WebView2 checks.");
             smokeTimer.Start();
         }
@@ -122,24 +124,17 @@ internal sealed class MainForm : Form
             core.DownloadStarting += (_, e) => e.Cancel = true;
             core.PermissionRequested += (_, e) => e.State = CoreWebView2PermissionState.Deny;
             if (smoke) core.NavigationCompleted += async (_, e) => await SmokeNavigationAsync(e);
-            core.ContainsFullScreenElementChanged += (_, _) =>
+            core.WebMessageReceived += (_, e) =>
             {
-                if (core.ContainsFullScreenElement)
+                if (e.Source != Origin || core.Source != Origin) return;
+                switch (e.WebMessageAsJson)
                 {
-                    previousBorder = FormBorderStyle;
-                    previousState = WindowState;
-                    previousBounds = Bounds;
-                    WindowState = FormWindowState.Normal;
-                    FormBorderStyle = FormBorderStyle.None;
-                    Bounds = Screen.FromControl(this).Bounds;
-                }
-                else
-                {
-                    FormBorderStyle = previousBorder;
-                    Bounds = previousBounds;
-                    WindowState = previousState;
+                    case "\"enter-fullscreen\"": SetFullScreen(true); break;
+                    case "\"leave-fullscreen\"": SetFullScreen(false); break;
+                    default: return;
                 }
             };
+            core.ContainsFullScreenElementChanged += (_, _) => SetFullScreen(core.ContainsFullScreenElement);
             core.Navigate(Origin);
         }
         catch (Exception ex)
@@ -149,6 +144,31 @@ internal sealed class MainForm : Form
                 "Solitaire", MessageBoxButtons.OK, MessageBoxIcon.Error);
             Close();
         }
+    }
+
+    private void SetFullScreen(bool enabled)
+    {
+        if (enabled != fullScreen)
+        {
+            fullScreen = enabled;
+            if (enabled)
+            {
+                var display = Screen.FromControl(this);
+                previousBorder = FormBorderStyle;
+                previousState = WindowState;
+                previousBounds = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
+                WindowState = FormWindowState.Normal;
+                FormBorderStyle = FormBorderStyle.None;
+                Bounds = display.Bounds;
+            }
+            else
+            {
+                FormBorderStyle = previousBorder;
+                Bounds = previousBounds;
+                WindowState = previousState;
+            }
+        }
+        view.CoreWebView2.PostWebMessageAsString(enabled ? "fullscreen-on" : "fullscreen-off");
     }
 
     private async Task SmokeNavigationAsync(CoreWebView2NavigationCompletedEventArgs e)
@@ -184,6 +204,15 @@ internal sealed class MainForm : Form
                     """;
                 var result = await view.CoreWebView2.ExecuteScriptAsync(first);
                 if (result != "\"ok\"") throw new InvalidOperationException("Initial JS checks failed: " + result);
+                var originalSize = Size;
+                foreach (var enter in new[] { true, false })
+                {
+                    await view.CoreWebView2.ExecuteScriptAsync("document.querySelector('#expand').click()");
+                    for (int wait = 0; wait < 40 && fullScreen != enter; wait++) await Task.Delay(25);
+                    if (fullScreen != enter || (enter && FormBorderStyle != FormBorderStyle.None) ||
+                        (!enter && (FormBorderStyle == FormBorderStyle.None || Size != originalSize)))
+                        throw new InvalidOperationException("Native full-screen transition failed.");
+                }
                 view.CoreWebView2.Reload();
             }
             else if (smokeStage == 1)
@@ -199,7 +228,7 @@ internal sealed class MainForm : Form
                     """;
                 var result = await view.CoreWebView2.ExecuteScriptAsync(second);
                 if (result != "\"ok\"") throw new InvalidOperationException("Reload JS checks failed: " + result);
-                FinishSmoke(true, "Navigation, game persistence, idempotency, conflict rollback, and reload passed.");
+                FinishSmoke(true, "Navigation, native full screen, restore, game persistence, idempotency, conflict rollback, and reload passed.");
             }
         }
         catch (Exception ex) { FinishSmoke(false, ex.ToString()); }

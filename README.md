@@ -6,17 +6,21 @@
 
 Pick a game to start or resume it. The question mark beside each game opens its illustrated guide. During play, **?** explains the current board and **Hint** highlights a legal move. Select the Solitaire logo to return to the game choices.
 
-- **Klondike** draws three by default. Right-click the stock, press **1**, or choose **Draw 1** to take just one card this time.
+- **Klondike** draws three by default. Right-click the stock, press **1**, or choose **Draw 1** to take just one card this time. Any use of this override moves the hand to separate Draw 1 records, even if you undo it. A short final packet from the normal draw still counts as Draw 3.
 - **FreeCell** lets you move a group when there is room to move the cards individually. Every free cell adds room for one card, and every spare empty column doubles that capacity. An empty destination cannot also be used for parking cards.
 - **Spider** lets you build down across suits. Only a descending run of the same suit moves as a unit. Fill all columns before dealing the next row. Choose one, two, or four suits in **New deal**.
 
 Drag a card, tap a card and its destination, or double-click for an automatic move. Use **Ctrl+Z** and **Ctrl+Y** for undo and redo, **H** for a hint, **N** for a new deal and **Space** to draw. Decks offers four card backs, large print, four felt colors, and flat or 3D viewing.
 
+The full-screen button remembers your preference. On the web, Play or Resume requests full screen again. If the browser declines, the table expands inside the window. Press **Esc** to leave expanded mode. The Windows app can restore native full screen directly.
+
 ## Records and privacy
 
 There is no account or synchronization service. The app keeps a separate in-progress game for each mode. Records are local to each installation, browser profile, and site. The clock starts on the first legal move and pauses on the game chooser, while menus are open, or when the document is hidden.
 
-A loss means there are no available moves, including reachable stock cards in Klondike. The game does not try to prove whether every position is solvable. Replacing a started hand records an abandonment, breaks the streak, and leaves the win/loss ratio unchanged. Merely switching games preserves the hand. Hints, undos and single-card draws count even after you undo an action.
+When a position repeats, on resume, or when you request a hint, the game checks for an exit from the loop. Klondike hints and loop checks use Draw 3 only. If every reachable position is exhausted without finding a way forward, you can undo, keep playing, or record a loss. An inconclusive check never records a loss. Running out of legal moves entirely ends the hand automatically.
+
+Replacing a started hand records an abandonment, breaks the streak, and leaves the win/loss ratio unchanged. Merely switching games preserves the hand. Hints, undos and single-card draws count even after you undo an action. The game chooser and default Klondike scores use only Draw 3 results. Choose **Used Draw 1** in Records to review other deals.
 
 The Records screen shows lifetime, 7-day and 30-day performance, including both fastest results, streaks, averages, and individual deals. Date filters count local calendar days including today. Earlier versions' aggregate records are retained on the original browser and file path, without inventing dated results.
 
