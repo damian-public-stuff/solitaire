@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <Version>1.0.3</Version>
+    <Version>1.0.4</Version>
     <Authors>damian-public-stuff</Authors>
     <Company>damian-public-stuff</Company>
     <Copyright>Copyright (c) 2026 damian-public-stuff</Copyright>

@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en">
 <head>
-  <meta name="application-version" content="1.0.3">
+  <meta name="application-version" content="1.0.4">
   <meta charset="utf-8">
   <meta name="author" content="damian-public-stuff">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
@@ -202,13 +202,6 @@ footer{position:relative;display:grid;align-items:center;grid-template-columns:1
   .draw-controls .icon{display:none}
 }
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{transition:none!important;animation:none!important}}
-body.expanded:not(.at-home){--head:0px;--foot:66px}
-body.expanded:not(.at-home) header{display:none}
-body.expanded:not(.at-home) #play{grid-row:2}
-body.expanded:not(.at-home) footer{grid-row:3;padding-bottom:4px}
-.expanded .dock{padding-block:6px;font-size:14px}
-.expanded .dock .primary{padding-block:9px}
-.expanded .actions button{padding-block:4px}
 dialog{
   background:linear-gradient(145deg,#123f36,#0b2d28 90%);color:var(--cream);border:1px solid #f3da9970;
   padding:0;border-radius:23px;width:min(480px,94vw);max-width:96vw;max-height:90dvh;box-shadow:0 25px 100px #00130fc2,inset 0 1px #ffffff12;
@@ -2740,7 +2733,11 @@ document.addEventListener('click',async e=>{
     case 'restart': if(game.restart())startHand();break;
     case 'copy': await copyDeal(b);break;
     case 'sound': settings.sound=!settings.sound;applyAppearance();sound('move');break;
-    case 'expand': await setExpanded(!expanded());break;
+    case 'expand':
+      if(!SolitaireStorage.desktop && !document.fullscreenElement && fullScreenDisplay.matches){
+        message('Chrome is in browser full screen. Press F11 or hold Esc to restore the window.',4800);
+      }else await setExpanded(!expanded());
+      break;
     case 'undo': navigateHistory(false);break;
     case 'redo': navigateHistory(true);break;
     case 'hint': showHint();break;
@@ -2770,49 +2767,80 @@ document.addEventListener('keydown',e=>{
       e.preventDefault();draw(e.shiftKey);break;
   }
 });
+const fullScreenDisplay=matchMedia('(display-mode: fullscreen)');
+let desktopFullScreen=false, pageFullScreen=false, verifyScreenTimer;
 function expanded(){
-  return !!document.fullscreenElement || document.body.classList.contains('expanded');
+  return SolitaireStorage.desktop ? desktopFullScreen : fullScreenDisplay.matches;
 }
-function reflectExpansion(enabled){
-  document.body.classList.toggle('expanded',enabled);
+function reflectExpansion(){
+  const enabled=expanded();
+  const browserControlled=enabled && !SolitaireStorage.desktop && !document.fullscreenElement;
   const b=$('#expand');
   b.innerHTML=icon(enabled?'shrink':'expand');
-  b.title=enabled?'Exit full screen':'Full screen';
+  b.title=browserControlled?'Exit browser full screen (F11)':enabled?'Exit full screen':'Full screen';
   b.setAttribute('aria-label',b.title);
   b.setAttribute('aria-pressed',String(enabled));
-  if(game&&!atHome())renderTable();
 }
 function preferExpansion(enabled){
   settings.fullScreen=enabled;
   try{storage?.setItem('solitaire.appearance',JSON.stringify(settings));}catch{}
 }
+function screenUnavailable(){
+  preferExpansion(false);
+  reflectExpansion();
+  message('Chrome kept the window at its current size. Press F11 for browser full screen.',5200);
+}
+function syncFullScreen(){
+  clearTimeout(verifyScreenTimer);
+  reflectExpansion();
+  if(SolitaireStorage.desktop)return;
+  if(!document.fullscreenElement){
+    if(pageFullScreen && !document.hidden)preferExpansion(false);
+    pageFullScreen=false;
+    return;
+  }
+  if(fullScreenDisplay.matches){
+    pageFullScreen=true;
+    preferExpansion(true);
+    return;
+  }
+  // Chrome may grant fullscreen only within a captured tab. Give the window
+  // transition time to finish, then unwind that partial state if necessary.
+  verifyScreenTimer=setTimeout(async()=>{
+    if(!document.fullscreenElement || fullScreenDisplay.matches)return;
+    await document.exitFullscreen().catch(()=>{});
+    screenUnavailable();
+  },650);
+}
 async function setExpanded(enabled){
-  preferExpansion(enabled);
   if(SolitaireStorage.desktop){
     window.chrome.webview.postMessage(enabled?'enter-fullscreen':'leave-fullscreen');
     return;
   }
   if(!enabled){
-    if(document.fullscreenElement)await document.exitFullscreen().catch(()=>{});
-    reflectExpansion(!!document.fullscreenElement);
+    preferExpansion(false);
     message('');
+    if(document.fullscreenElement)await document.exitFullscreen().catch(()=>message('Press Esc to exit full screen.'));
+    reflectExpansion();
     return;
   }
   // Keep the native request inside the click handler, before any async work.
   try{
     await document.documentElement.requestFullscreen({navigationUI:'hide'});
+    syncFullScreen();
   }catch{
-    reflectExpansion(true);
-    message('Table expanded. For browser full screen, press F11. Esc restores the table.',4800);
+    screenUnavailable();
   }
 }
-document.addEventListener('fullscreenchange',()=>{
-  reflectExpansion(!!document.fullscreenElement);
-  if(!document.fullscreenElement && !document.hidden)preferExpansion(false);
-});
+document.addEventListener('fullscreenchange',syncFullScreen);
+fullScreenDisplay.addEventListener('change',syncFullScreen);
+reflectExpansion();
 if(SolitaireStorage.desktop){
   window.chrome.webview.addEventListener('message',e=>{
-    if(e.data==='fullscreen-on'||e.data==='fullscreen-off')reflectExpansion(e.data==='fullscreen-on');
+    if(e.data!=='fullscreen-on'&&e.data!=='fullscreen-off')return;
+    desktopFullScreen=e.data==='fullscreen-on';
+    preferExpansion(desktopFullScreen);
+    reflectExpansion();
   });
 }
 document.addEventListener('visibilitychange',syncClock);

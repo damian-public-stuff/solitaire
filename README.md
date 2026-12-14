@@ -12,7 +12,7 @@ Pick a game to start or resume it. The question mark beside each game opens its 
 
 Drag a card, tap a card and its destination, or double-click for an automatic move. Use **Ctrl+Z** and **Ctrl+Y** for undo and redo, **H** for a hint, **N** for a new deal and **Space** to draw. Decks offers four card backs, large print, four felt colors, and flat or 3D viewing.
 
-The full-screen button remembers your preference. On the web, Play or Resume requests full screen again. If the browser declines, the table expands inside the window. Press **Esc** to leave expanded mode. The Windows app can restore native full screen directly.
+The full-screen button requests the entire display and keeps the game menu visible. Use the same button or **Esc** to leave full screen. The game remembers a successful request and tries again when you choose Play or Resume. If Chrome limits a request to the current tab, use **F11** to toggle browser full screen. The Windows app can restore native full screen directly.
 
 ## Records and privacy
 
