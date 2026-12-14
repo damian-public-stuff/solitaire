@@ -1,6 +1,6 @@
 # Solitaire
 
-[Play online](https://djwmobley.github.io/solitaire/) · [Download for Windows x64](https://github.com/djwmobley/solitaire/releases/latest/download/Solitaire.exe) · [Download the offline HTML game](https://github.com/djwmobley/solitaire/releases/latest/download/Solitaire.html)
+[Play online](https://damian-public-stuff.github.io/solitaire/) · [Download for Windows x64](https://github.com/damian-public-stuff/solitaire/releases/latest/download/Solitaire.exe) · [Download the offline HTML game](https://github.com/damian-public-stuff/solitaire/releases/latest/download/Solitaire.html)
 
 ![Choose Klondike, FreeCell or Spider](previews/home.jpg)
 
