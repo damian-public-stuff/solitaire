@@ -1,0 +1,15 @@
+node_modules/
+dist/
+desktop/bin/
+desktop/obj/
+desktop/verify*/
+desktop-smoke-*.json
+*.db
+*.db-*
+*.sqlite*
+*.log
+*.user
+.vs/
+Solitaire.html
+previews/*
+!previews/home.jpg
