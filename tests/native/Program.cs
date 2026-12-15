@@ -45,6 +45,38 @@ try
     bool rejected = false;
     try { vault.Commit(snapshot, [e with { Ms = 2 }]); } catch (InvalidDataException) { rejected = true; }
     Check(rejected && vault.Load().Events.Count == 1, "Conflicting duplicate was not rejected");
+    string saved = Path.Combine(directory, "played.sqlite");
+    int played = 0;
+    foreach (var end in root["endings"]!.AsArray())
+    {
+        string mode = (string)end!["mode"]!, number = (string)end["number"]!;
+        using (var hand = new GameSession(saved))
+        {
+            Check(hand.SwitchMode(mode) && hand.NewDeal(1, number), "Unable to start test hand");
+            foreach (var step in end["steps"]!.AsArray())
+            {
+                Check(Rules.Key(hand.State) == (string)step!["key"]!, "Position key does not match the web version");
+                Check(hand.Result == (string)step["outcome"]!, "Intermediate game result differs");
+                Check(hand.Play(ReadMove(step["action"]!)), "Expected move failed");
+            }
+            Check(hand.Result == (string)end["expect"]!, "Wrong terminal outcome");
+            Check(JsonNode.DeepEquals(JsonNode.Parse(BoardJson(hand.State)), end["board"]), "Final board does not match");
+            Check(!hand.Undo() && !hand.Redo(), "A completed deal was reopened");
+            Check(hand.Events.Count == ++played, "Double-counted or missing result");
+        }
+        using var resumed = new GameSession(saved);
+        Check(resumed.Events.Count == played && resumed.Result == (string)end["expect"]!, "Result changed after reopening");
+        var trends = Trends.Summarize(resumed.Events, mode);
+        Check(trends.Wins == resumed.Stats(mode).Wins && trends.Losses == resumed.Stats(mode).Losses, "Trends disagree with lifetime results");
+    }
+    var broken = new Vault(Path.Combine(directory,"future.sqlite"));
+    var future = root["snapshot"]!.DeepClone();
+    future["version"] = 99;
+    broken.Commit(future.ToJsonString(), []);
+    bool unreadable = false;
+    try { using var invalid = new GameSession(Path.Combine(directory,"future.sqlite")); }
+    catch (InvalidDataException) { unreadable = true; }
+    Check(unreadable && broken.Load().Snapshot == future.ToJsonString(), "Unknown save format was lost");
 }
 finally { SqliteConnection.ClearAllPools(); Directory.Delete(directory, true); }
 Console.WriteLine($"Passed {checks} differential and persistence checks.");

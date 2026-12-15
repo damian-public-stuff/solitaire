@@ -2,6 +2,8 @@
 
 [Play online](https://damian-public-stuff.github.io/solitaire/) · [Download for Windows x64](https://github.com/damian-public-stuff/solitaire/releases/latest/download/Solitaire.exe) · [Download the offline HTML game](https://github.com/damian-public-stuff/solitaire/releases/latest/download/Solitaire.html)
 
+The Windows edition draws the cards directly with C# and GDI+. Download the single EXE and run it without installing a browser runtime or .NET. The web edition is still available as the hosted game or a single offline HTML file. See the [Windows memory measurements](benchmarks/windows/README.md).
+
 ![Choose Klondike, FreeCell or Spider](previews/home.jpg)
 
 Pick a game to start or resume it. The question mark beside each game opens its illustrated guide. During play, **?** explains the current board and **Hint** highlights a legal move. Select the Solitaire logo to return to the game choices.
@@ -26,12 +28,20 @@ The Records screen shows lifetime, 7-day and 30-day performance, including both 
 
 Deal numbers give the one-based lexicographic position of the original shuffle. FreeCell ranks all 52! orders, with suits ordered clubs, diamonds, hearts, spades and ranks ace through king. Spider ranks labeled copies. The CRC-32 checksum of the ordered card IDs is a short reference. Use the full number to replay a shuffle in this game.
 
-- **Windows** stores the current hands and results in `%LOCALAPPDATA%\Solitaire\Solitaire.db` using SQLite. Close the app before copying the database for backup. The single EXE bundles .NET and native libraries and extracts runtime files at launch. It uses the [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/).
+- **Windows** uses the existing SQLite database at `%LOCALAPPDATA%\Solitaire\Solitaire.db`. Close the old app before replacing the EXE. On first upgrade the native app creates a backup named `Solitaire.db.pre-native`. Appearance preferences start fresh in `appearance.json`. The EXE includes .NET, SQLite and the artwork. The .NET host extracts the bundled runtime into its per-user cache on first launch. This cache is separate from saved games.
 - **Web** runs SQLite in the browser using [sql.js](https://github.com/sql-js/sql.js). The database lives in IndexedDB. A localStorage checkpoint preserves hands and pending results between writes. Clearing site data removes browser records. For offline play, download the HTML file, keep it at a stable location and use the same browser profile.
 
 ## Build from source
 
-Use Node.js 22 or later and npm. From the project root, run each command in order.
+For the Windows build, install the .NET 10 SDK on Windows and run this from the project root.
+
+```sh
+dotnet publish desktop -c Release -o dist/windows
+```
+
+The output is `dist/windows/Solitaire.exe`. The included `desktop/Art.zip` contains the original card faces, backs, and icons rasterized for the Windows renderer. Building Windows does not require Node.js. To regenerate the artwork after a design change, run `npm ci` and then `npm run build` inside `desktop/artwork`.
+
+For the browser build, use Node.js 22 or later and npm. From the project root run the following.
 
 ```sh
 npm ci
@@ -41,7 +51,16 @@ npm run build
 
 Open `Solitaire.html` directly. The same standalone document goes to `docs/index.html` for GitHub Pages. The development entry point is `index.html` after installing dependencies.
 
-On Windows with the .NET 10 SDK, run `npm run desktop` to build `dist/windows/Solitaire.exe`. Run `dist/windows/Solitaire.exe --smoke-test` from a writable directory for an isolated WebView2 and SQLite check. This writes a uniquely named JSON report and uses disposable game data.
+## Verify the Windows build
+
+Run `Solitaire.exe --smoke-test` from a fresh, writable folder for an isolated native UI, maximum Spider deal, full-screen and SQLite check. The test creates a disposable profile and writes `result.json` in that folder. See [the benchmark guide](benchmarks/windows/README.md) for the longer workload.
+
+To compare the native engine with the browser implementation, run these commands with Node.js and .NET installed. The fixtures are generated from the current web rules and include full games, partial hands, saved history, action sets and large deal numbers.
+
+```sh
+node tests/native/fixtures.js native-fixtures.json
+dotnet run --project tests/native/NativeChecks.csproj -- native-fixtures.json
+```
 
 ## Author and license
 

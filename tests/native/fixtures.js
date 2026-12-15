@@ -25,4 +25,15 @@ session.play({ type: 'draw', count: 3 });
 session.play({ type: 'draw', count: 1 });
 session.undo();
 session.save();
-fs.writeFileSync(process.argv[2], JSON.stringify({ cases, snapshot: JSON.parse(stored), snapshotBoard: session.state }));
+const endings = require('../memory/hands.json').map(({mode, number, actions, expect}) => {
+  let board = engine.create(mode, 1, number);
+  const steps = actions.map(action => {
+    const current = {action, key: engine.positionKey(board), outcome: engine.outcome(board)};
+    board = engine.apply(board, action);
+    if (!board) throw Error('Fixture contains an illegal action');
+    return current;
+  });
+  if (engine.outcome(board) !== expect) throw Error('Incorrect fixture outcome');
+  return {mode, number, steps, board, expect};
+});
+fs.writeFileSync(process.argv[2], JSON.stringify({ cases, endings, snapshot: JSON.parse(stored), snapshotBoard: session.state }));
