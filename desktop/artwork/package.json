@@ -1,0 +1,11 @@
+{
+  "name": "solitaire-artwork",
+  "private": true,
+  "scripts": {
+    "build": "node render.cjs"
+  },
+  "devDependencies": {
+    "fflate": "0.8.2",
+    "sharp": "0.34.5"
+  }
+}

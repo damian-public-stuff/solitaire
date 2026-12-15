@@ -3,6 +3,9 @@ dist/
 desktop/bin/
 desktop/obj/
 desktop/verify*/
+tests/**/bin/
+tests/**/obj/
+__pycache__/
 desktop-smoke-*.json
 *.db
 *.db-*
