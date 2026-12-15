@@ -108,6 +108,17 @@ internal sealed partial class MainForm
             Check(game.State.Mode == mode && !home, "Mode selection failed: " + mode);
             Frame(mode);
         }
+        if (!longRun)
+        {
+            Open("deal"); Command("suits:4"); Open("number"); Draw();
+            string lastDeal = Rules.Total("spider");
+            Check(numberBox.MaxLength > lastDeal.Length, "Spider number input is too short.");
+            numberBox.Text = lastDeal + "0"; Command("submit");
+            Check(panel == "number", "An out-of-range Spider number was accepted.");
+            numberBox.Text = lastDeal; Command("submit"); Draw();
+            Check(panel == null && game.State.Number == lastDeal && game.State.Suits == 4,
+                "The highest Spider deal did not replay exactly.");
+        }
         ClosePanel();
         bool priorFullScreen = fullScreen;
         ToggleFullScreen();

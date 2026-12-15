@@ -105,7 +105,8 @@ public static class Rules
         }
         else
         {
-            if (number.Length == 0 || number[0] < '1' || number[0] > '9' || number.Any(c => c < '0' || c > '9') ||
+            if (number.Length == 0 || number.Length > Factorials[length].ToString().Length ||
+                number[0] < '1' || number[0] > '9' || number.Any(c => c < '0' || c > '9') ||
                 !BigInteger.TryParse(number, out var n) || n > Factorials[length]) throw new ArgumentException("Invalid deal number");
             n--;
             var pool = Enumerable.Range(0, length).ToList(); ids = new int[length];

@@ -8,6 +8,7 @@ import argparse
 import csv
 import ctypes
 import datetime as dt
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -191,7 +192,8 @@ def main():
             runs.append(result)
             if result["timed_out"] or result["survivors"]:
                 break
-    summary = {"exe": str(exe), "generated_utc": utc(), "runs": runs,
+    summary = {"exe": exe.name, "sha256": hashlib.sha256(exe.read_bytes()).hexdigest(),
+               "generated_utc": utc(), "runs": runs,
                "passed": bool(runs) and len(runs) == len(jobs) and all(r["passed"] for r in runs),
                "definitions": {"rss_bytes": "resident working set", "uss_bytes": "psutil unique set size if available", "private_bytes": "Windows private commit (psutil memory_info.private)", "cpu": "cumulative process user and system seconds", "peaks": "maximum sum across observed processes at a sampling instant"}}
     (out / "summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")

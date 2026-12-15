@@ -8,7 +8,9 @@ internal sealed partial class MainForm
     private float panelScroll,panelContent;
     private string inputError="";
     private readonly TextBox numberBox=new(){
-        Multiline=true,MaxLength=165,BorderStyle=BorderStyle.FixedSingle,
+        // Leave space beyond the 167-digit maximum so extra digits fail
+        // validation instead of turning into a different valid shuffle.
+        Multiline=true,MaxLength=256,BorderStyle=BorderStyle.FixedSingle,
         BackColor=Dark,ForeColor=Ink,Visible=false,WordWrap=true,ScrollBars=ScrollBars.Vertical
     };
     private void ChangeDeck(int index){prefs.Deck=index;SavePrefs();Invalidate();}
