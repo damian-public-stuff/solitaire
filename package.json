@@ -7,7 +7,7 @@
   "description": "Offline Klondike, FreeCell, and Spider for browsers and Windows.",
   "scripts": {
     "build": "node build.js",
-    "test": "node --test engine.test.js session.test.js trends.test.js",
+    "test": "node --test engine.test.js session.test.js trends.test.js sound.test.js",
     "desktop": "dotnet publish desktop -c Release -o dist/windows"
   },
   "dependencies": {

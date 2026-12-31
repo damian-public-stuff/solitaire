@@ -41,12 +41,13 @@ function applyAppearance(){
   $('#sound').setAttribute('aria-pressed',String(settings.sound));
   try{storage?.setItem('solitaire.appearance',JSON.stringify(settings));}catch{}
 }
-function sound(type){
+async function sound(type){
   if(!settings.sound || !window.AudioContext)return;
   try{
     const ctx=audioContext ||= new AudioContext();
-    if(ctx.state==='suspended')ctx.resume();
-    const t=ctx.currentTime;
+    if(ctx.state==='suspended')await ctx.resume();
+    if(!settings.sound || ctx.state!=='running')return;
+    const t=ctx.currentTime+.025;
     if(type==='won'){
       [392,494,587,784].forEach((f,i)=>{
         const osc=ctx.createOscillator(), gain=ctx.createGain(), start=t+i*.12;

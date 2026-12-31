@@ -144,6 +144,7 @@ internal sealed partial class MainForm : Form
         StopSearch();finishing=false;bool fromHome=home;
         Dismiss();
         if(!game.SwitchMode(mode))return;
+        ClickSound(false);
         if(fromHome && game.Result!="playing")game.NewDeal(game.State.Suits);
         home=false;scroll=0;SyncClock();Changed(true);
         if(game.Count>0&&game.Result=="playing")InspectPosition(false);
@@ -151,6 +152,7 @@ internal sealed partial class MainForm : Form
     private void Deal(int suits=1,string? number=null)
     {
         if(!game.NewDeal(suits,number)){inputError="Enter a whole number between 1 and the maximum shown.";Invalidate();return;}
+        ClickSound(false);
         Dismiss();finishing=false;home=false;scroll=0;SyncClock();Changed(true);
     }
     private void Changed(bool start=false)
@@ -234,26 +236,30 @@ internal sealed partial class MainForm : Form
             Notify("Move the "+CardName(c)+" to "+target+".",3850);
         }else Notify(a.Type=="deal"?"Deal another row.":a.Type=="recycle"?"Recycle the waste.":"Draw the next packet.",3850);
     }
-    private System.Media.SoundPlayer? dealSound,winSound;
+    private System.Media.SoundPlayer? dealSound,winSound,coldDealSound;
     private void ClickSound(bool win)
     {
         if(testing||!prefs.Sound)return;
         try{
-            var sound=win?(winSound??=Tone(true)):(dealSound??=Tone(false));sound.Play();
+            var sound=win?(winSound??=Tone(true)):dealSound==null?(coldDealSound??=Tone(false, true)):(dealSound);
+            if(dealSound==null){dealSound=Tone(false);dealSound.Load();}
+            sound.Load();sound.Play();
         }catch(InvalidOperationException){/* A missing audio device doesn't interrupt play. */}
     }
-    private static System.Media.SoundPlayer Tone(bool chord)
+    private static System.Media.SoundPlayer Tone(bool chord,bool cold=false)
     {
         const int hz=22050;
         var stream=new MemoryStream();
         using var bw=new BinaryWriter(stream,System.Text.Encoding.ASCII,true);
-        int samples=chord?hz:2100;
+        int lead=cold?hz/8:0;
+        int samples=(chord?hz:2100)+lead;
         bw.Write("RIFF"u8);bw.Write(36+2*samples);bw.Write("WAVEfmt "u8);bw.Write(16);bw.Write((short)1);bw.Write((short)1);
         bw.Write(hz);bw.Write(hz*2);bw.Write((short)2);bw.Write((short)16);bw.Write("data"u8);bw.Write(samples*2);
         var random=new Random(118);
         double[] tones=[392,494,587,784];
         for(int i=0;i<samples;i++){
-            double t=i/(double)hz,amplitude=0;
+            double t=(i-lead)/(double)hz,amplitude=0;
+            if(i<lead){bw.Write((short)0);continue;}
             if(chord){
                 for(int n=0;n<tones.Length;n++){
                     double u=t-n*.12;
@@ -325,7 +331,7 @@ internal sealed partial class MainForm : Form
     }
     protected override void Dispose(bool disposing)
     {
-        if(disposing){StopSearch();tick.Dispose();game.Dispose();dealSound?.Dispose();winSound?.Dispose();DisposeArt();}
+        if(disposing){StopSearch();tick.Dispose();game.Dispose();dealSound?.Dispose();coldDealSound?.Dispose();winSound?.Dispose();DisposeArt();}
         base.Dispose(disposing);
     }
 }
