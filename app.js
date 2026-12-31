@@ -18,7 +18,7 @@ const settings={
 // The first hand has a verified draw-three solution. All later random hands use crypto.
 const firstHand='30049075799529427238824045727080010904484541431109879625878480152858';
 let game, archiveEvents=[], replay;
-let busy=false, audioContext, resizeFrame, activePanel='', recordMode, newSuits;
+let busy=false, resizeFrame, activePanel='', recordMode, newSuits;
 
 function setFelt(){
   const tile=document.createElement('canvas');
@@ -41,40 +41,7 @@ function applyAppearance(){
   $('#sound').setAttribute('aria-pressed',String(settings.sound));
   try{storage?.setItem('solitaire.appearance',JSON.stringify(settings));}catch{}
 }
-async function sound(type){
-  if(!settings.sound || !window.AudioContext)return;
-  try{
-    const ctx=audioContext ||= new AudioContext();
-    if(ctx.state==='suspended')await ctx.resume();
-    if(!settings.sound || ctx.state!=='running')return;
-    const t=ctx.currentTime+.025;
-    if(type==='won'){
-      [392,494,587,784].forEach((f,i)=>{
-        const osc=ctx.createOscillator(), gain=ctx.createGain(), start=t+i*.12;
-        osc.frequency.value=f;osc.connect(gain).connect(ctx.destination);
-        gain.gain.setValueAtTime(.0001,start);
-        gain.gain.exponentialRampToValueAtTime(.065,start+.025);
-        gain.gain.exponentialRampToValueAtTime(.0001,start+.7);
-        osc.start(start);osc.stop(start+.75);
-      });
-      return;
-    }
-    const buffer=ctx.createBuffer(1,Math.floor(ctx.sampleRate*.105),ctx.sampleRate);
-    const samples=buffer.getChannelData(0);
-    for(let i=0;i<samples.length;i++)samples[i]=Math.random()*2-1;
-    for(let k=0;k<(type==='draw'?3:1);k++){
-      const src=ctx.createBufferSource(), filter=ctx.createBiquadFilter(), gain=ctx.createGain();
-      const start=t+.035*k;
-      src.buffer=buffer;
-      filter.type='bandpass';filter.frequency.value=1100+Math.random()*430;
-      gain.gain.setValueAtTime(.0001,start);
-      gain.gain.linearRampToValueAtTime(.09,start+.012);
-      gain.gain.exponentialRampToValueAtTime(.0001,start+.095);
-      src.connect(filter).connect(gain).connect(ctx.destination);
-      src.start(start);
-    }
-  }catch{}
-}
+const sound=createSound(window.AudioContext,()=>settings.sound);
 function timeText(ms,precise=false){
   const s=Math.floor(ms/1000),two=n=>String(n).padStart(2,'0');
   return (s>=3600?Math.floor(s/3600)+':':'')+two(Math.floor(s/60)%60)+':'+two(s%60)+(precise?'.'+String(ms%1000).padStart(3,'0'):'');
@@ -380,6 +347,7 @@ document.addEventListener('click',async e=>{
   if(data.mode && data.mode!==game.state.mode){
     message('');
     game.switchMode(data.mode);
+    sound('draw');
     renderTable('start');
     if(game.result!=='playing')showPanel('end');
     return;

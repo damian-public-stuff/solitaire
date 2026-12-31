@@ -420,6 +420,7 @@ body:not(.at-home) .brand:after{content:'⌄';font:normal 18px system-ui;color:v
 
 
 
+
 <!--
 MIT License
 
@@ -2329,54 +2330,14 @@ content.addEventListener('change',e=>{
 </script>
 <script>
 'use strict';
-const modes={klondike:'Klondike',freecell:'FreeCell',spider:'Spider'};
-const felts={green:['Evergreen','#16755a'],blue:['Midnight','#24567f'],wine:['Burgundy','#832f43'],slate:['Graphite','#475566']};
-const panel=$('#panel'), content=$('#content');
-let storage=null, prefs={};
-try{
-  storage=window.localStorage;
-  prefs=JSON.parse(storage.getItem('solitaire.appearance') || '{}') || {};
-} catch {}
-const settings={
-  deck:CardArt.decks.find(d=>d.id===prefs.deck)?.id || CardArt.decks[0].id,
-  felt:Object.hasOwn(felts,prefs.felt)?prefs.felt:'green',
-  flat:prefs.flat===true,
-  large:prefs.large===true,
-  fullScreen:prefs.fullScreen===true,
-  sound:prefs.sound!==false
-};
-// The first hand has a verified draw-three solution. All later random hands use crypto.
-const firstHand='30049075799529427238824045727080010904484541431109879625878480152858';
-let game, archiveEvents=[], replay;
-let busy=false, audioContext, resizeFrame, activePanel='', recordMode, newSuits;
-
-function setFelt(){
-  const tile=document.createElement('canvas');
-  tile.width=tile.height=256;
-  const ctx=tile.getContext('2d'), pixels=ctx.createImageData(256,256);
-  for(let i=0;i<pixels.data.length;i+=4){
-    const x=(i/4)%256, y=Math.floor(i/1024);
-    const v=125+(Math.random()+Math.random()-1)*97 + ((x+y)%4===0?13:0);
-    pixels.data.set([v,v,v,255],i);
-  }
-  ctx.putImageData(pixels,0,0);
-  document.body.style.setProperty('--texture','url('+tile.toDataURL()+')');
-}
-function applyAppearance(){
-  document.body.dataset.felt=settings.felt;
-  document.body.classList.toggle('flat',settings.flat);
-  document.body.style.setProperty('--back','url("data:image/svg+xml,'+encodeURIComponent(CardArt.back(settings.deck))+'")');
-  $('#sound').innerHTML=icon(settings.sound?'sound':'muted');
-  $('#sound').title=settings.sound?'Mute sounds':'Enable sounds';
-  $('#sound').setAttribute('aria-pressed',String(settings.sound));
-  try{storage?.setItem('solitaire.appearance',JSON.stringify(settings));}catch{}
-}
+function createSound(Audio, enabled) {
+  let audioContext;
 async function sound(type){
-  if(!settings.sound || !window.AudioContext)return;
+  if(!enabled() || !Audio)return;
   try{
-    const ctx=audioContext ||= new AudioContext();
+    const ctx=audioContext ||= new Audio();
     if(ctx.state==='suspended')await ctx.resume();
-    if(!settings.sound || ctx.state!=='running')return;
+    if(!enabled() || ctx.state!=='running')return;
     const t=ctx.currentTime+.025;
     if(type==='won'){
       [392,494,587,784].forEach((f,i)=>{
@@ -2405,6 +2366,57 @@ async function sound(type){
     }
   }catch{}
 }
+
+  return sound;
+}
+if (typeof module !== 'undefined' && module.exports) module.exports = createSound;
+
+</script>
+<script>
+'use strict';
+const modes={klondike:'Klondike',freecell:'FreeCell',spider:'Spider'};
+const felts={green:['Evergreen','#16755a'],blue:['Midnight','#24567f'],wine:['Burgundy','#832f43'],slate:['Graphite','#475566']};
+const panel=$('#panel'), content=$('#content');
+let storage=null, prefs={};
+try{
+  storage=window.localStorage;
+  prefs=JSON.parse(storage.getItem('solitaire.appearance') || '{}') || {};
+} catch {}
+const settings={
+  deck:CardArt.decks.find(d=>d.id===prefs.deck)?.id || CardArt.decks[0].id,
+  felt:Object.hasOwn(felts,prefs.felt)?prefs.felt:'green',
+  flat:prefs.flat===true,
+  large:prefs.large===true,
+  fullScreen:prefs.fullScreen===true,
+  sound:prefs.sound!==false
+};
+// The first hand has a verified draw-three solution. All later random hands use crypto.
+const firstHand='30049075799529427238824045727080010904484541431109879625878480152858';
+let game, archiveEvents=[], replay;
+let busy=false, resizeFrame, activePanel='', recordMode, newSuits;
+
+function setFelt(){
+  const tile=document.createElement('canvas');
+  tile.width=tile.height=256;
+  const ctx=tile.getContext('2d'), pixels=ctx.createImageData(256,256);
+  for(let i=0;i<pixels.data.length;i+=4){
+    const x=(i/4)%256, y=Math.floor(i/1024);
+    const v=125+(Math.random()+Math.random()-1)*97 + ((x+y)%4===0?13:0);
+    pixels.data.set([v,v,v,255],i);
+  }
+  ctx.putImageData(pixels,0,0);
+  document.body.style.setProperty('--texture','url('+tile.toDataURL()+')');
+}
+function applyAppearance(){
+  document.body.dataset.felt=settings.felt;
+  document.body.classList.toggle('flat',settings.flat);
+  document.body.style.setProperty('--back','url("data:image/svg+xml,'+encodeURIComponent(CardArt.back(settings.deck))+'")');
+  $('#sound').innerHTML=icon(settings.sound?'sound':'muted');
+  $('#sound').title=settings.sound?'Mute sounds':'Enable sounds';
+  $('#sound').setAttribute('aria-pressed',String(settings.sound));
+  try{storage?.setItem('solitaire.appearance',JSON.stringify(settings));}catch{}
+}
+const sound=createSound(window.AudioContext,()=>settings.sound);
 function timeText(ms,precise=false){
   const s=Math.floor(ms/1000),two=n=>String(n).padStart(2,'0');
   return (s>=3600?Math.floor(s/3600)+':':'')+two(Math.floor(s/60)%60)+':'+two(s%60)+(precise?'.'+String(ms%1000).padStart(3,'0'):'');
@@ -2710,6 +2722,7 @@ document.addEventListener('click',async e=>{
   if(data.mode && data.mode!==game.state.mode){
     message('');
     game.switchMode(data.mode);
+    sound('draw');
     renderTable('start');
     if(game.result!=='playing')showPanel('end');
     return;

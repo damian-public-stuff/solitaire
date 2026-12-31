@@ -15,7 +15,7 @@ test('full runs, destinations, and malformed actions are checked', () => {
 test('freecell supermove capacity excludes destination and foundations cannot roll back', () => {
   const s = empty('freecell'); s.tableau.forEach((p,i) => { if (i > 1) p.push(card(2,0)); }); s.cells.forEach(p => p.push(card(1))); s.tableau[0] = [card(6,0),card(5,1)]; assert.equal(game.apply(s,{type:'move',from:'t0',to:'t1',count:2}),null); s.cells[0] = []; assert.ok(game.apply(s,{type:'move',from:'t0',to:'t1',count:2})); s.foundations[0] = [card(1)]; assert.equal(game.apply(s,{type:'move',from:'f0',to:'c0',count:1}),null);
 });
-test('spider deals require all columns and clears a same-suit run', () => {
+test('spider deals with an empty tableau and clears a same-suit run', () => {
   const s = empty('spider'); s.stock = Array.from({length:10}, (_,i) => card(i+1)); assert.ok(game.apply(s,{type:'deal'})); s.tableau.forEach(p => p.push(card(5))); assert.ok(game.apply(s,{type:'deal'})); s.tableau[0] = Array.from({length:12}, (_,i) => card(13-i)); s.tableau[1] = [card(1)]; const n = game.apply(s,{type:'move',from:'t1',to:'t0',count:1}); assert.equal(n.completed.length,1); assert.equal(n.tableau[0].length,0);
 });
 test('outcome sees waste cards reachable by repeated draw and detects no progress', () => {
@@ -90,5 +90,15 @@ test('Spider deals with fewer than ten tableau cards while preserving normal res
     assert.ok(game.apply(state,{type:'deal'}));
     state.stock.length=9;
     assert.equal(game.apply(state,{type:'deal'}),null);
+    state.stock.push(card(1),card(2));
+    assert.equal(game.apply(state,{type:'deal'}),null);
+    state.stock.push(...Array.from({length:9},(_,i)=>card(i+3)));
+    for (let count of [6,3]) {
+      state.tableau.forEach(p=>p.splice(0));
+      for(let i=0;i<count;i++)state.tableau[i].push({...cards[i],up:true});
+      assert.equal(game.outcome(state),'playing');
+      assert.equal(game.analyzeDeadEnd(state),'open');
+      assert.ok(game.moves(state).some(a=>a.type==='deal'));
+    }
   }
 });

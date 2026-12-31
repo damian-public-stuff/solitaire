@@ -241,9 +241,13 @@ internal sealed partial class MainForm : Form
     {
         if(testing||!prefs.Sound)return;
         try{
-            var sound=win?(winSound??=Tone(true)):dealSound==null?(coldDealSound??=Tone(false, true)):(dealSound);
-            if(dealSound==null){dealSound=Tone(false);dealSound.Load();}
-            sound.Load();sound.Play();
+            System.Media.SoundPlayer sound;
+            if(win) sound=winSound??=Tone(true);
+            else if(dealSound==null){
+                sound=coldDealSound??=Tone(false,true);
+                dealSound=Tone(false);
+            }else sound=dealSound;
+            sound.Play();
         }catch(InvalidOperationException){/* A missing audio device doesn't interrupt play. */}
     }
     private static System.Media.SoundPlayer Tone(bool chord,bool cold=false)
@@ -268,7 +272,8 @@ internal sealed partial class MainForm : Form
             }else amplitude=(random.NextDouble()-.5)*Math.Exp(-44*t)*.14;
             bw.Write((short)(amplitude*32767));
         }
-        bw.Flush();stream.Position=0;return new System.Media.SoundPlayer(stream);
+        bw.Flush();stream.Position=0;
+        var player=new System.Media.SoundPlayer(stream);player.Load();return player;
     }
 
     protected override void OnPaint(PaintEventArgs e)
