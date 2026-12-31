@@ -36,6 +36,7 @@ function showHome(){
 function playChoice(mode){
   if(atHome() && settings.fullScreen && !expanded())setExpanded(true);
   if(!game.switchMode(mode))return;
+  sound('draw');
   if(game.result!=='playing')game.newDeal(game.state.suits);
   document.body.classList.remove('at-home');
   syncClock();

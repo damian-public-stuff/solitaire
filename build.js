@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const read = name => fs.readFileSync(path.join(__dirname, name), 'utf8');
 const logo = 'data:image/svg+xml;base64,' + Buffer.from(read('spade.svg')).toString('base64');
-const sources = ['node_modules/sql.js/dist/sql-wasm-inline.js', 'engine.js', 'session.js', 'storage.js', 'trends.js', 'cards.js', 'icons.js', 'table.js', 'lobby.js', 'app.js'];
+const sources = ['node_modules/sql.js/dist/sql-wasm-inline.js', 'engine.js', 'session.js', 'storage.js', 'trends.js', 'cards.js', 'icons.js', 'table.js', 'lobby.js', 'sound.js', 'app.js'];
 let html = read('index.html').replaceAll('spade.svg', logo)
   .replace('<head>', '<head>\n  <meta name="application-version" content="' + require('./package.json').version + '">')
   .replace('<link rel="stylesheet" href="table.css">', () => '<style>\n' + read('table.css') + '\n</style>')

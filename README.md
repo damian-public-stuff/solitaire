@@ -10,7 +10,7 @@ Pick a game to start or resume it. The question mark beside each game opens its 
 
 - **Klondike** draws three by default. Right-click the stock, press **1**, or choose **Draw 1** to take just one card this time. Any use of this override moves the hand to separate Draw 1 records, even if you undo it. A short final packet from the normal draw still counts as Draw 3.
 - **FreeCell** lets you move a group when there is room to move the cards individually. Every free cell adds room for one card, and every spare empty column doubles that capacity. An empty destination cannot also be used for parking cards.
-- **Spider** lets you build down across suits. Only a descending run of the same suit moves as a unit. Fill all columns before dealing the next row. Choose one, two, or four suits in **New deal**.
+- **Spider** lets you build down across suits. Only a descending run of the same suit moves as a unit. Fill all columns before dealing the next row. If fewer than ten cards remain on the table, click the stock or press **Space** to deal even with gaps. Choose one, two, or four suits in **New deal**.
 
 Drag a card, tap a card and its destination, or double-click for an automatic move. Use **Ctrl+Z** and **Ctrl+Y** for undo and redo, **H** for a hint, **N** for a new deal and **Space** to draw. Decks offers four card backs, large print, four felt colors, and flat or 3D viewing.
 

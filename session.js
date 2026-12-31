@@ -61,10 +61,13 @@
         if (!next) return null;
         attempt.actions.push(action); attempt.states.push(next);
       }
-      const outcome = engine.outcome(attempt.states[a.cursor]);
+      let checkState = attempt.states[a.cursor];
+      if (mode === 'spider' && a.result === 'lost' && engine.canDealSpider(checkState) && checkState.tableau.some(p => !p.length))
+        checkState = {...checkState, stock: []};
+      const outcome = engine.outcome(checkState);
       if (a.provenBlocked !== undefined && typeof a.provenBlocked !== 'boolean') return null;
       if (a.provenBlocked) {
-        if (a.result !== 'lost' || (mode === 'klondike' && a.overrides !== 0) || typeof engine.analyzeDeadEnd !== 'function' || engine.analyzeDeadEnd(attempt.states[a.cursor]) !== 'blocked') return null;
+        if (a.result !== 'lost' || (mode === 'klondike' && a.overrides !== 0) || typeof engine.analyzeDeadEnd !== 'function' || engine.analyzeDeadEnd(checkState) !== 'blocked') return null;
       } else if (a.result !== outcome) return null;
       if (a.result !== 'playing' && a.cursor !== a.actions.length) return null;
       attempt.cursor = a.cursor; attempt.elapsed = a.elapsed; attempt.started = a.started; attempt.result = a.result;

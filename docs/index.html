@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en">
 <head>
-  <meta name="application-version" content="1.0.4">
+  <meta name="application-version" content="1.0.5">
   <meta charset="utf-8">
   <meta name="author" content="damian-public-stuff">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
@@ -410,6 +410,7 @@ body:not(.at-home) .brand:after{content:'⌄';font:normal 18px system-ui;color:v
 @media(max-height:500px){.at-home{--head:45px}.at-home #home{align-items:start}.lobby-inner{padding:18px 0}.flourish{display:none}}
 
 </style>
+
 
 
 
@@ -964,8 +965,13 @@ else if (typeof exports === 'object'){
       if (s.stock.length) out.push({type: 'draw', count: 3}, {type: 'draw', count: 1});
       else if (s.waste.length) out.push({type: 'recycle'});
     }
-    if (s.mode === 'spider' && s.stock.length >= 10 && s.tableau.every(p => p.length)) out.push({type: 'deal'});
+    if (canDealSpider(s)) out.push({type: 'deal'});
     return out;
+  }
+  function canDealSpider(s) {
+    return s.mode === 'spider' && s.tableau.length === 10 &&
+      s.stock.length >= 10 && s.stock.length <= 50 && s.stock.length % 10 === 0 &&
+      (s.tableau.every(p => p.length) || s.tableau.reduce((n, p) => n + p.length, 0) < 10);
   }
   function clearSpider(s) {
     let changed;
@@ -990,7 +996,7 @@ else if (typeof exports === 'object'){
     } else if (a.type === 'recycle') {
       if (s.mode !== 'klondike' || s.stock.length || !s.waste.length) return null;
     } else if (a.type === 'deal') {
-      if (s.mode !== 'spider' || s.stock.length < 10 || s.tableau.some(p => !p.length)) return null;
+      if (!canDealSpider(s)) return null;
     } else return null;
     const n = JSON.parse(JSON.stringify(s));
     if (a.type === 'move') {
@@ -1148,7 +1154,7 @@ else if (typeof exports === 'object'){
     do {step=it.next();} while(!step.done);
     return step.value.action;
   }
-  const api = {create, moves, apply, outcome, hint, total, carryLimit, stackValid,
+  const api = {create, moves, apply, outcome, hint, total, carryLimit, stackValid, canDealSpider,
     positionKey, repeatDistance, inspectLoop, analyzeDeadEnd};
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.Solitaire = api;
@@ -1219,10 +1225,13 @@ else if (typeof exports === 'object'){
         if (!next) return null;
         attempt.actions.push(action); attempt.states.push(next);
       }
-      const outcome = engine.outcome(attempt.states[a.cursor]);
+      let checkState = attempt.states[a.cursor];
+      if (mode === 'spider' && a.result === 'lost' && engine.canDealSpider(checkState) && checkState.tableau.some(p => !p.length))
+        checkState = {...checkState, stock: []};
+      const outcome = engine.outcome(checkState);
       if (a.provenBlocked !== undefined && typeof a.provenBlocked !== 'boolean') return null;
       if (a.provenBlocked) {
-        if (a.result !== 'lost' || (mode === 'klondike' && a.overrides !== 0) || typeof engine.analyzeDeadEnd !== 'function' || engine.analyzeDeadEnd(attempt.states[a.cursor]) !== 'blocked') return null;
+        if (a.result !== 'lost' || (mode === 'klondike' && a.overrides !== 0) || typeof engine.analyzeDeadEnd !== 'function' || engine.analyzeDeadEnd(checkState) !== 'blocked') return null;
       } else if (a.result !== outcome) return null;
       if (a.result !== 'playing' && a.cursor !== a.actions.length) return null;
       attempt.cursor = a.cursor; attempt.elapsed = a.elapsed; attempt.started = a.started; attempt.result = a.result;
@@ -2241,6 +2250,7 @@ function showHome(){
 function playChoice(mode){
   if(atHome() && settings.fullScreen && !expanded())setExpanded(true);
   if(!game.switchMode(mode))return;
+  sound('draw');
   if(game.result!=='playing')game.newDeal(game.state.suits);
   document.body.classList.remove('at-home');
   syncClock();
@@ -2320,54 +2330,15 @@ content.addEventListener('change',e=>{
 </script>
 <script>
 'use strict';
-const modes={klondike:'Klondike',freecell:'FreeCell',spider:'Spider'};
-const felts={green:['Evergreen','#16755a'],blue:['Midnight','#24567f'],wine:['Burgundy','#832f43'],slate:['Graphite','#475566']};
-const panel=$('#panel'), content=$('#content');
-let storage=null, prefs={};
-try{
-  storage=window.localStorage;
-  prefs=JSON.parse(storage.getItem('solitaire.appearance') || '{}') || {};
-} catch {}
-const settings={
-  deck:CardArt.decks.find(d=>d.id===prefs.deck)?.id || CardArt.decks[0].id,
-  felt:Object.hasOwn(felts,prefs.felt)?prefs.felt:'green',
-  flat:prefs.flat===true,
-  large:prefs.large===true,
-  fullScreen:prefs.fullScreen===true,
-  sound:prefs.sound!==false
-};
-// The first hand has a verified draw-three solution. All later random hands use crypto.
-const firstHand='30049075799529427238824045727080010904484541431109879625878480152858';
-let game, archiveEvents=[], replay;
-let busy=false, audioContext, resizeFrame, activePanel='', recordMode, newSuits;
-
-function setFelt(){
-  const tile=document.createElement('canvas');
-  tile.width=tile.height=256;
-  const ctx=tile.getContext('2d'), pixels=ctx.createImageData(256,256);
-  for(let i=0;i<pixels.data.length;i+=4){
-    const x=(i/4)%256, y=Math.floor(i/1024);
-    const v=125+(Math.random()+Math.random()-1)*97 + ((x+y)%4===0?13:0);
-    pixels.data.set([v,v,v,255],i);
-  }
-  ctx.putImageData(pixels,0,0);
-  document.body.style.setProperty('--texture','url('+tile.toDataURL()+')');
-}
-function applyAppearance(){
-  document.body.dataset.felt=settings.felt;
-  document.body.classList.toggle('flat',settings.flat);
-  document.body.style.setProperty('--back','url("data:image/svg+xml,'+encodeURIComponent(CardArt.back(settings.deck))+'")');
-  $('#sound').innerHTML=icon(settings.sound?'sound':'muted');
-  $('#sound').title=settings.sound?'Mute sounds':'Enable sounds';
-  $('#sound').setAttribute('aria-pressed',String(settings.sound));
-  try{storage?.setItem('solitaire.appearance',JSON.stringify(settings));}catch{}
-}
-function sound(type){
-  if(!settings.sound || !window.AudioContext)return;
+function createSound(Audio, enabled) {
+  let audioContext;
+async function sound(type){
+  if(!enabled() || !Audio)return;
   try{
-    const ctx=audioContext ||= new AudioContext();
-    if(ctx.state==='suspended')ctx.resume();
-    const t=ctx.currentTime;
+    const ctx=audioContext ||= new Audio();
+    if(ctx.state==='suspended')await ctx.resume();
+    if(!enabled() || ctx.state!=='running')return;
+    const t=ctx.currentTime+.025;
     if(type==='won'){
       [392,494,587,784].forEach((f,i)=>{
         const osc=ctx.createOscillator(), gain=ctx.createGain(), start=t+i*.12;
@@ -2395,6 +2366,57 @@ function sound(type){
     }
   }catch{}
 }
+
+  return sound;
+}
+if (typeof module !== 'undefined' && module.exports) module.exports = createSound;
+
+</script>
+<script>
+'use strict';
+const modes={klondike:'Klondike',freecell:'FreeCell',spider:'Spider'};
+const felts={green:['Evergreen','#16755a'],blue:['Midnight','#24567f'],wine:['Burgundy','#832f43'],slate:['Graphite','#475566']};
+const panel=$('#panel'), content=$('#content');
+let storage=null, prefs={};
+try{
+  storage=window.localStorage;
+  prefs=JSON.parse(storage.getItem('solitaire.appearance') || '{}') || {};
+} catch {}
+const settings={
+  deck:CardArt.decks.find(d=>d.id===prefs.deck)?.id || CardArt.decks[0].id,
+  felt:Object.hasOwn(felts,prefs.felt)?prefs.felt:'green',
+  flat:prefs.flat===true,
+  large:prefs.large===true,
+  fullScreen:prefs.fullScreen===true,
+  sound:prefs.sound!==false
+};
+// The first hand has a verified draw-three solution. All later random hands use crypto.
+const firstHand='30049075799529427238824045727080010904484541431109879625878480152858';
+let game, archiveEvents=[], replay;
+let busy=false, resizeFrame, activePanel='', recordMode, newSuits;
+
+function setFelt(){
+  const tile=document.createElement('canvas');
+  tile.width=tile.height=256;
+  const ctx=tile.getContext('2d'), pixels=ctx.createImageData(256,256);
+  for(let i=0;i<pixels.data.length;i+=4){
+    const x=(i/4)%256, y=Math.floor(i/1024);
+    const v=125+(Math.random()+Math.random()-1)*97 + ((x+y)%4===0?13:0);
+    pixels.data.set([v,v,v,255],i);
+  }
+  ctx.putImageData(pixels,0,0);
+  document.body.style.setProperty('--texture','url('+tile.toDataURL()+')');
+}
+function applyAppearance(){
+  document.body.dataset.felt=settings.felt;
+  document.body.classList.toggle('flat',settings.flat);
+  document.body.style.setProperty('--back','url("data:image/svg+xml,'+encodeURIComponent(CardArt.back(settings.deck))+'")');
+  $('#sound').innerHTML=icon(settings.sound?'sound':'muted');
+  $('#sound').title=settings.sound?'Mute sounds':'Enable sounds';
+  $('#sound').setAttribute('aria-pressed',String(settings.sound));
+  try{storage?.setItem('solitaire.appearance',JSON.stringify(settings));}catch{}
+}
+const sound=createSound(window.AudioContext,()=>settings.sound);
 function timeText(ms,precise=false){
   const s=Math.floor(ms/1000),two=n=>String(n).padStart(2,'0');
   return (s>=3600?Math.floor(s/3600)+':':'')+two(Math.floor(s/60)%60)+':'+two(s%60)+(precise?'.'+String(ms%1000).padStart(3,'0'):'');
@@ -2517,6 +2539,7 @@ function boardAdvice(){
     const empty=s.tableau.map((col,i)=>col.length?null:i+1).filter(Boolean);
     const lead=s.suits+' suit'+(s.suits===1?'':'s')+' · '+s.completed.length+' of 8 runs cleared. ';
     if(!s.stock.length)return lead+'No more rows to deal. Use empty columns to separate and rebuild your runs.';
+    if(empty.length && Solitaire.canDealSpider(s))return lead+'Fewer than ten cards remain on the table. You can deal a row even with empty columns.';
     return lead+(empty.length?'Fill '+(empty.length===1?'column ':'columns ')+empty.join(', ')+' before dealing again.':'All columns are occupied. You can deal another row from the stock at the top left.');
   }
   return s.stock.length?s.stock.length+' cards remain in the stock. Draw 1 takes only the next card. The following click on the stock draws three again.':
@@ -2541,7 +2564,7 @@ function helpView(){
       steps:[
         ['1. Build down from king to ace','Place an exposed card on one rank higher, in any suit. A complete king-to-ace run of one suit leaves the table automatically. Clear eight runs to win.'],
         ['2. Move suited runs together','Drag from the highest card in a descending run of the same suit. You can move any single card or suited run to an empty column.'],
-        ['3. Uncover cards before dealing','When you run out of useful moves, click the top-left stack to deal one card to each column. Fill every empty column first.'],
+        ['3. Deal from the stock','Fill every column first, unless fewer than ten cards remain on the table. Click the stock or press Space to deal one card to each column.'],
         ['4. Pick your difficulty','Start with one suit. New deal also lets you choose two or four suits, where separating mixed runs takes more planning.']
       ]
     },
@@ -2699,6 +2722,7 @@ document.addEventListener('click',async e=>{
   if(data.mode && data.mode!==game.state.mode){
     message('');
     game.switchMode(data.mode);
+    sound('draw');
     renderTable('start');
     if(game.result!=='playing')showPanel('end');
     return;

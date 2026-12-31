@@ -25,6 +25,63 @@ foreach (var fixture in root["cases"]!.AsArray())
     }
 }
 Check(Rules.Apply(Rules.Create("klondike", 1, "1"), new Move("unknown")) is null, "Unknown action accepted");
+
+// Native Spider permits a row with gaps only if filling ten columns is impossible.
+var deal = new Move("deal");
+void CheckDeal(Board board, bool allowed, string label)
+{
+    string before = BoardJson(board);
+    var next = Rules.Apply(board, deal);
+    Check((next != null) == allowed, $"Deal dispatch: {label}");
+    Check(Rules.Moves(board).Count(m => m == deal) == (allowed ? 1 : 0), $"Deal enumeration: {label}");
+    Check(BoardJson(board) == before, $"Source changed: {label}");
+    if (next == null) return;
+    Check(next.Stock.SequenceEqual(board.Stock.SkipLast(10)), $"Wrong packet: {label}");
+    for (int i = 0; i < 10; i++)
+        Check(next.Tableau[i].SequenceEqual(board.Tableau[i].Append(board.Stock[^(i + 1)] with { Up = true })), $"Bad column {i}: {label}");
+}
+foreach (int suits in new[] { 1, 2, 4 })
+{
+    foreach (int runs in new[] { 5, 6, 7 })
+    {
+        var board = Rules.Create("spider", suits, "1");
+        var cards = board.Tableau.SelectMany(p => p).Concat(board.Stock).ToArray();
+        foreach (var pile in board.Tableau) pile.Clear();
+        for (int r = 0; r < runs; r++)
+            board.Completed.Add(cards.Skip(13 * r).Take(13).Reverse().Select(c => c with { Up = true }).ToList());
+        int left = 3 * (8 - runs);
+        board.Stock = cards.Skip(13 * runs + left).ToList();
+        for (int i = 0; i < left; i++)
+            board.Tableau[i].Add(cards[13 * runs + i] with { Up = true });
+        CheckDeal(board, true, $"{suits} suits, {left} cards");
+        Check(Rules.Outcome(board) == "playing" && Rules.Inspect(board) == ("open", deal), "A deal should prevent a dead end");
+        if (left == 3)
+        {
+            // Three nonconsecutive singletons leave dealing as the only progress.
+            (board.Tableau[1][0], board.Stock[1]) = (board.Stock[1] with { Up = true }, board.Tableau[1][0] with { Up = false });
+            Check(Rules.Outcome(board) == "playing" && Rules.Inspect(board) == ("open", deal), "False automatic Spider loss");
+        }
+    }
+}
+var boundary = Rules.Create("spider", 1, "1");
+foreach (var pile in boundary.Tableau) pile.RemoveRange(0, pile.Count - 1);
+CheckDeal(boundary, true, "ten occupied columns");
+boundary.Tableau[0].Insert(0, boundary.Tableau[9][0] with { Up = false });
+boundary.Tableau[9].Clear();
+CheckDeal(boundary, false, "ten cards including a hidden card and a gap");
+boundary.Tableau[0].RemoveAt(0);
+CheckDeal(boundary, true, "nine cards");
+var wrongWidth = boundary.Copy();
+wrongWidth.Tableau = wrongWidth.Tableau[..9];
+CheckDeal(wrongWidth, false, "missing column");
+foreach (int count in new[] { 0, 9, 11 })
+{
+    var shortStock = boundary.Copy();
+    shortStock.Stock = shortStock.Stock.Take(count).ToList();
+    CheckDeal(shortStock, false, $"stock of {count}");
+}
+CheckDeal(Rules.Create("klondike", 1, "1"), false, "Klondike");
+CheckDeal(Rules.Create("freecell", 1, "1"), false, "FreeCell");
 var directory = Path.Combine(Path.GetTempPath(), "solitaire-native-" + Guid.NewGuid().ToString("N"));
 Directory.CreateDirectory(directory);
 try

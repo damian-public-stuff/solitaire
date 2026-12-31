@@ -185,6 +185,12 @@ public static class Rules
         if (s.Mode == "freecell" && count > 1 && count > CarryLimit(s, int.Parse(toKey.AsSpan(1)))) return false;
         return d is Card t ? t.Up && t.Rank == c.Rank + 1 && (s.Mode == "spider" || Red(t) != Red(c)) : s.Mode != "klondike" || c.Rank == 13;
     }
+    internal static bool CanDealSpider(Board s) =>
+        s.Mode == "spider" && s.Tableau.Length == 10 &&
+        s.Stock.Count is >= 10 and <= 50 && s.Stock.Count % 10 == 0 &&
+        // Completed runs can leave too few cards to occupy all ten columns.
+        (s.Tableau.All(p => p.Count > 0) || s.Tableau.Sum(p => p.Count) < 10);
+
     public static List<Move> Moves(Board s)
     {
         var sources = s.Tableau.Select((_, i) => "t" + i).Concat(s.Cells.Select((_, i) => "c" + i)).Concat(s.Foundations.Select((_, i) => "f" + i)).ToList();
@@ -198,7 +204,7 @@ public static class Rules
             if (s.Stock.Count > 0) { result.Add(new("draw", Count: 3)); result.Add(new("draw", Count: 1)); }
             else if (s.Waste.Count > 0) result.Add(new("recycle"));
         }
-        if (s.Mode == "spider" && s.Stock.Count >= 10 && s.Tableau.All(p => p.Count > 0)) result.Add(new("deal"));
+        if (CanDealSpider(s)) result.Add(new("deal"));
         return result;
     }
     public static Board? Apply(Board s, Move a) => ApplyCore(s, a, false);
@@ -210,7 +216,7 @@ public static class Rules
             case "move": if (!Legal(s, a)) return null; break;
             case "draw": if (s.Mode != "klondike" || s.Stock.Count == 0 || (a.Count != 1 && a.Count != 3)) return null; break;
             case "recycle": if (s.Mode != "klondike" || s.Stock.Count != 0 || s.Waste.Count == 0) return null; break;
-            case "deal": if (s.Mode != "spider" || s.Stock.Count < 10 || s.Tableau.Any(p => p.Count == 0)) return null; break;
+            case "deal": if (!CanDealSpider(s)) return null; break;
             default: return null;
         }
         var n = search ? s.CopyForSearch(a) : s.Copy();

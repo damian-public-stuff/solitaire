@@ -18,7 +18,7 @@ const settings={
 // The first hand has a verified draw-three solution. All later random hands use crypto.
 const firstHand='30049075799529427238824045727080010904484541431109879625878480152858';
 let game, archiveEvents=[], replay;
-let busy=false, audioContext, resizeFrame, activePanel='', recordMode, newSuits;
+let busy=false, resizeFrame, activePanel='', recordMode, newSuits;
 
 function setFelt(){
   const tile=document.createElement('canvas');
@@ -41,39 +41,7 @@ function applyAppearance(){
   $('#sound').setAttribute('aria-pressed',String(settings.sound));
   try{storage?.setItem('solitaire.appearance',JSON.stringify(settings));}catch{}
 }
-function sound(type){
-  if(!settings.sound || !window.AudioContext)return;
-  try{
-    const ctx=audioContext ||= new AudioContext();
-    if(ctx.state==='suspended')ctx.resume();
-    const t=ctx.currentTime;
-    if(type==='won'){
-      [392,494,587,784].forEach((f,i)=>{
-        const osc=ctx.createOscillator(), gain=ctx.createGain(), start=t+i*.12;
-        osc.frequency.value=f;osc.connect(gain).connect(ctx.destination);
-        gain.gain.setValueAtTime(.0001,start);
-        gain.gain.exponentialRampToValueAtTime(.065,start+.025);
-        gain.gain.exponentialRampToValueAtTime(.0001,start+.7);
-        osc.start(start);osc.stop(start+.75);
-      });
-      return;
-    }
-    const buffer=ctx.createBuffer(1,Math.floor(ctx.sampleRate*.105),ctx.sampleRate);
-    const samples=buffer.getChannelData(0);
-    for(let i=0;i<samples.length;i++)samples[i]=Math.random()*2-1;
-    for(let k=0;k<(type==='draw'?3:1);k++){
-      const src=ctx.createBufferSource(), filter=ctx.createBiquadFilter(), gain=ctx.createGain();
-      const start=t+.035*k;
-      src.buffer=buffer;
-      filter.type='bandpass';filter.frequency.value=1100+Math.random()*430;
-      gain.gain.setValueAtTime(.0001,start);
-      gain.gain.linearRampToValueAtTime(.09,start+.012);
-      gain.gain.exponentialRampToValueAtTime(.0001,start+.095);
-      src.connect(filter).connect(gain).connect(ctx.destination);
-      src.start(start);
-    }
-  }catch{}
-}
+const sound=createSound(window.AudioContext,()=>settings.sound);
 function timeText(ms,precise=false){
   const s=Math.floor(ms/1000),two=n=>String(n).padStart(2,'0');
   return (s>=3600?Math.floor(s/3600)+':':'')+two(Math.floor(s/60)%60)+':'+two(s%60)+(precise?'.'+String(ms%1000).padStart(3,'0'):'');
@@ -196,6 +164,7 @@ function boardAdvice(){
     const empty=s.tableau.map((col,i)=>col.length?null:i+1).filter(Boolean);
     const lead=s.suits+' suit'+(s.suits===1?'':'s')+' · '+s.completed.length+' of 8 runs cleared. ';
     if(!s.stock.length)return lead+'No more rows to deal. Use empty columns to separate and rebuild your runs.';
+    if(empty.length && Solitaire.canDealSpider(s))return lead+'Fewer than ten cards remain on the table. You can deal a row even with empty columns.';
     return lead+(empty.length?'Fill '+(empty.length===1?'column ':'columns ')+empty.join(', ')+' before dealing again.':'All columns are occupied. You can deal another row from the stock at the top left.');
   }
   return s.stock.length?s.stock.length+' cards remain in the stock. Draw 1 takes only the next card. The following click on the stock draws three again.':
@@ -220,7 +189,7 @@ function helpView(){
       steps:[
         ['1. Build down from king to ace','Place an exposed card on one rank higher, in any suit. A complete king-to-ace run of one suit leaves the table automatically. Clear eight runs to win.'],
         ['2. Move suited runs together','Drag from the highest card in a descending run of the same suit. You can move any single card or suited run to an empty column.'],
-        ['3. Uncover cards before dealing','When you run out of useful moves, click the top-left stack to deal one card to each column. Fill every empty column first.'],
+        ['3. Deal from the stock','Fill every column first, unless fewer than ten cards remain on the table. Click the stock or press Space to deal one card to each column.'],
         ['4. Pick your difficulty','Start with one suit. New deal also lets you choose two or four suits, where separating mixed runs takes more planning.']
       ]
     },
@@ -378,6 +347,7 @@ document.addEventListener('click',async e=>{
   if(data.mode && data.mode!==game.state.mode){
     message('');
     game.switchMode(data.mode);
+    sound('draw');
     renderTable('start');
     if(game.result!=='playing')showPanel('end');
     return;
