@@ -29,7 +29,7 @@ internal sealed partial class MainForm
                 steps = [
                     ("1. Build from king to ace", "Place an exposed card on one rank higher, in any suit. A complete king-to-ace run of one suit clears automatically. Clear eight runs to win."),
                     ("2. Move suited runs together", "Move a single card or a descending run of the same suit. Any card or suited run can fill an empty column."),
-                    ("3. Uncover cards before dealing", "Click the stock to deal one card to each column. Fill every empty column before dealing another row."),
+                    ("3. Deal from the stock", "Fill every column first, unless fewer than ten cards remain on the table. Click the stock or press Space to deal one card to each column."),
                     ("4. Pick your difficulty", "Start with one suit, or choose two or four suits in New deal. Mixed suits take more planning to separate.")
                 ];
                 break;
@@ -84,6 +84,7 @@ internal sealed partial class MainForm
                 var empty = state.Tableau.Select((pile, i) => (pile, i)).Where(p => p.pile.Count == 0).Select(p => (p.i + 1).ToString()).ToArray();
                 string lead = $"{state.Suits} {(state.Suits == 1 ? "suit" : "suits")} · {state.Completed.Count} of 8 runs cleared. ";
                 advice = lead + (state.Stock.Count == 0 ? "No more rows to deal. Use empty columns to separate and rebuild runs." :
+                    empty.Length > 0 && Rules.CanDealSpider(state) ? "Fewer than ten cards remain on the table. You can deal a row even with empty columns." :
                     empty.Length > 0 ? $"Fill {(empty.Length == 1 ? "column" : "columns")} {string.Join(", ", empty)} before dealing again." : "All columns are occupied. You can deal another row from the stock.");
             }
             else

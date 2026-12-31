@@ -203,8 +203,13 @@
       if (s.stock.length) out.push({type: 'draw', count: 3}, {type: 'draw', count: 1});
       else if (s.waste.length) out.push({type: 'recycle'});
     }
-    if (s.mode === 'spider' && s.stock.length >= 10 && s.tableau.every(p => p.length)) out.push({type: 'deal'});
+    if (canDealSpider(s)) out.push({type: 'deal'});
     return out;
+  }
+  function canDealSpider(s) {
+    return s.mode === 'spider' && s.tableau.length === 10 &&
+      s.stock.length >= 10 && s.stock.length <= 50 && s.stock.length % 10 === 0 &&
+      (s.tableau.every(p => p.length) || s.tableau.reduce((n, p) => n + p.length, 0) < 10);
   }
   function clearSpider(s) {
     let changed;
@@ -229,7 +234,7 @@
     } else if (a.type === 'recycle') {
       if (s.mode !== 'klondike' || s.stock.length || !s.waste.length) return null;
     } else if (a.type === 'deal') {
-      if (s.mode !== 'spider' || s.stock.length < 10 || s.tableau.some(p => !p.length)) return null;
+      if (!canDealSpider(s)) return null;
     } else return null;
     const n = JSON.parse(JSON.stringify(s));
     if (a.type === 'move') {
@@ -387,7 +392,7 @@
     do {step=it.next();} while(!step.done);
     return step.value.action;
   }
-  const api = {create, moves, apply, outcome, hint, total, carryLimit, stackValid,
+  const api = {create, moves, apply, outcome, hint, total, carryLimit, stackValid, canDealSpider,
     positionKey, repeatDistance, inspectLoop, analyzeDeadEnd};
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.Solitaire = api;

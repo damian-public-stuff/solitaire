@@ -16,7 +16,7 @@ test('freecell supermove capacity excludes destination and foundations cannot ro
   const s = empty('freecell'); s.tableau.forEach((p,i) => { if (i > 1) p.push(card(2,0)); }); s.cells.forEach(p => p.push(card(1))); s.tableau[0] = [card(6,0),card(5,1)]; assert.equal(game.apply(s,{type:'move',from:'t0',to:'t1',count:2}),null); s.cells[0] = []; assert.ok(game.apply(s,{type:'move',from:'t0',to:'t1',count:2})); s.foundations[0] = [card(1)]; assert.equal(game.apply(s,{type:'move',from:'f0',to:'c0',count:1}),null);
 });
 test('spider deals require all columns and clears a same-suit run', () => {
-  const s = empty('spider'); s.stock = Array.from({length:10}, (_,i) => card(i+1)); assert.equal(game.apply(s,{type:'deal'}),null); s.tableau.forEach(p => p.push(card(5))); assert.ok(game.apply(s,{type:'deal'})); s.tableau[0] = Array.from({length:12}, (_,i) => card(13-i)); s.tableau[1] = [card(1)]; const n = game.apply(s,{type:'move',from:'t1',to:'t0',count:1}); assert.equal(n.completed.length,1); assert.equal(n.tableau[0].length,0);
+  const s = empty('spider'); s.stock = Array.from({length:10}, (_,i) => card(i+1)); assert.ok(game.apply(s,{type:'deal'})); s.tableau.forEach(p => p.push(card(5))); assert.ok(game.apply(s,{type:'deal'})); s.tableau[0] = Array.from({length:12}, (_,i) => card(13-i)); s.tableau[1] = [card(1)]; const n = game.apply(s,{type:'move',from:'t1',to:'t0',count:1}); assert.equal(n.completed.length,1); assert.equal(n.tableau[0].length,0);
 });
 test('outcome sees waste cards reachable by repeated draw and detects no progress', () => {
   const s = empty('klondike'); s.tableau[0] = [card(13)]; assert.equal(game.outcome(s),'lost'); s.stock = [card(1),card(9)]; assert.equal(game.outcome(s),'playing'); assert.ok(game.hint(s));
@@ -72,4 +72,23 @@ test('a reversible move does not imply a loss when the last short packet has an 
   assert.equal(last.stock.length, 1);
   assert.equal(game.analyzeDeadEnd(last), 'open');
   assert.equal(game.repeatDistance([s,first,last]), 0);
+});
+test('Spider deals with fewer than ten tableau cards while preserving normal restrictions', () => {
+  for (const suits of [1, 2, 4]) {
+    const state = game.create('spider', suits, '1');
+    const cards = state.tableau.flat();
+    state.tableau.forEach(p => p.splice(0));
+    for (let i = 0; i < 9; i++) state.tableau[i].push({...cards[i], up: true});
+    assert.ok(game.moves(state).some(a => a.type === 'deal'));
+    const next = game.apply(state, {type: 'deal'});
+    assert.equal(next.stock.length, state.stock.length - 10);
+    assert.equal(next.tableau.reduce((n,p) => n+p.length,0),19);
+    state.tableau[0].push({...cards[9],up:false});
+    assert.equal(game.apply(state,{type:'deal'}),null);
+    assert.ok(!game.moves(state).some(a => a.type === 'deal'));
+    state.tableau[9].push(state.tableau[0].pop());
+    assert.ok(game.apply(state,{type:'deal'}));
+    state.stock.length=9;
+    assert.equal(game.apply(state,{type:'deal'}),null);
+  }
 });

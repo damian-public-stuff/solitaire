@@ -196,6 +196,7 @@ function boardAdvice(){
     const empty=s.tableau.map((col,i)=>col.length?null:i+1).filter(Boolean);
     const lead=s.suits+' suit'+(s.suits===1?'':'s')+' · '+s.completed.length+' of 8 runs cleared. ';
     if(!s.stock.length)return lead+'No more rows to deal. Use empty columns to separate and rebuild your runs.';
+    if(empty.length && Solitaire.canDealSpider(s))return lead+'Fewer than ten cards remain on the table. You can deal a row even with empty columns.';
     return lead+(empty.length?'Fill '+(empty.length===1?'column ':'columns ')+empty.join(', ')+' before dealing again.':'All columns are occupied. You can deal another row from the stock at the top left.');
   }
   return s.stock.length?s.stock.length+' cards remain in the stock. Draw 1 takes only the next card. The following click on the stock draws three again.':
@@ -220,7 +221,7 @@ function helpView(){
       steps:[
         ['1. Build down from king to ace','Place an exposed card on one rank higher, in any suit. A complete king-to-ace run of one suit leaves the table automatically. Clear eight runs to win.'],
         ['2. Move suited runs together','Drag from the highest card in a descending run of the same suit. You can move any single card or suited run to an empty column.'],
-        ['3. Uncover cards before dealing','When you run out of useful moves, click the top-left stack to deal one card to each column. Fill every empty column first.'],
+        ['3. Deal from the stock','Fill every column first, unless fewer than ten cards remain on the table. Click the stock or press Space to deal one card to each column.'],
         ['4. Pick your difficulty','Start with one suit. New deal also lets you choose two or four suits, where separating mixed runs takes more planning.']
       ]
     },

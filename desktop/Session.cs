@@ -98,6 +98,14 @@ public sealed class GameSession : IDisposable
             a.States.Add(Rules.Apply(a.States[^1], action) ?? throw new InvalidDataException("Illegal replay action."));
         }
         var state = a.States[a.Cursor];
+        // Older Windows versions could record a loss with fewer than ten cards
+        // on the table. Under those rules the stock was permanently unreachable.
+        // Recheck that loss without the stock, leaving the actual replay intact.
+        if (a.Result == "lost" && Rules.CanDealSpider(state) && state.Tableau.Any(p => p.Count == 0))
+        {
+            state = state.Copy();
+            state.Stock.Clear();
+        }
         if (a.ProvenBlocked)
         {
             if (a.Result != "lost" || (mode == "klondike" && a.Overrides > 0) || Rules.Inspect(state).Status != "blocked") throw new InvalidDataException("Unverified blocked game.");
